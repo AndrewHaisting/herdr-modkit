@@ -36,6 +36,7 @@ Edits hot-reload in Herdr. After each change:
 ```sh
 herdr-app check ~/.config/herdr-app/mods/openspec-viewer
 node test/parse.test.mjs
+node test/link-patterns.test.mjs
 ```
 
 `RECIPE.md` describes the mod in enough detail to rebuild it from scratch, as herdr.dev/mods expects.
