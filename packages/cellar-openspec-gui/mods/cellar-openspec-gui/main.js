@@ -13,7 +13,7 @@ import {
   anchorComment, reviewMessage, relToRepo,
 } from "./parse.js";
 
-const MOD = "openspec-viewer";
+const MOD = "cellar-openspec-gui";
 const OPS = {
   ADDED: { label: "ADDED", color: (t) => t.ansi2 },
   MODIFIED: { label: "MODIFIED", color: (t) => t.ansi3 },

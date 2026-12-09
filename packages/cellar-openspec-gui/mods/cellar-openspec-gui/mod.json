@@ -17,7 +17,7 @@
       "command": "pane.split",
       "args": {
         "direction": "right",
-        "mod": "openspec-viewer",
+        "mod": "cellar-openspec-gui",
         "props": {}
       },
       "words": "markdown spec change proposal tasks review"

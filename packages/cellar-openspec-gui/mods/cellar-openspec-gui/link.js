@@ -4,7 +4,7 @@
 import { run, panes, setShared } from "herdr";
 import { changeDirOf } from "./parse.js";
 
-const MOD = "openspec-viewer";
+const MOD = "cellar-openspec-gui";
 
 export async function handleLink({ link, source }) {
   if (link.kind !== "file" || !link.path) return "pass";

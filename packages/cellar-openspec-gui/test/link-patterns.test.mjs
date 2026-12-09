@@ -3,7 +3,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 
-const manifest = JSON.parse(readFileSync(new URL("../mods/openspec-viewer/mod.json", import.meta.url), "utf8"));
+const manifest = JSON.parse(readFileSync(new URL("../mods/cellar-openspec-gui/mod.json", import.meta.url), "utf8"));
 
 // Herdr's patterns may start with an inline (?i), which JavaScript spells as the `i` flag.
 const patterns = manifest.link_handlers

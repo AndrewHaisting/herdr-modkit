@@ -2,8 +2,6 @@
 
 Cmd-click an OpenSpec change or spec in an agent's output and it opens rendered in a pane beside that terminal: proposal, design, delta specs and tasks as tabs, with a task progress bar. Select text to leave review comments, then send them all to the agent in one message.
 
-![OpenSpec Viewer](preview.png)
-
 ## What you see
 
 A mod pane, usually split to the right of the terminal that was clicked. Everything uses `theme()` colors, so it follows light and dark themes. Base text size is `settings().ui_font_size` (13 by default).
@@ -26,12 +24,12 @@ A mod pane, usually split to the right of the terminal that was clicked. Everyth
 
 ## How it behaves
 
-- **Cmd-click** (Ctrl-click off macOS) on a terminal link that matches either `link_handlers` rule (a Markdown file under `openspec/changes/` or `openspec/specs/`, or an `openspec/changes/<name>` folder) runs `link.js`. If the clicked terminal's tab already has an `openspec-viewer` pane, the handler writes `{path, change, terminal, tab, nonce}` to `shared("openspec-viewer.request")` and runs `openspec-viewer.open`. That viewer's `nextCommand()` loop takes the request when its `tab` matches and switches to the new file. Otherwise the handler runs `pane.split {direction: "right", pane, mod: "openspec-viewer", props: target}`, or `tab.new {mod, props}` when the terminal has no pane.
+- **Cmd-click** (Ctrl-click off macOS) on a terminal link that matches either `link_handlers` rule (a Markdown file under `openspec/changes/` or `openspec/specs/`, or an `openspec/changes/<name>` folder) runs `link.js`. If the clicked terminal's tab already has an `cellar-openspec-gui` pane, the handler writes `{path, change, terminal, tab, nonce}` to `shared("cellar-openspec-gui.request")` and runs `cellar-openspec-gui.open`. That viewer's `nextCommand()` loop takes the request when its `tab` matches and switches to the new file. Otherwise the handler runs `pane.split {direction: "right", pane, mod: "cellar-openspec-gui", props: target}`, or `tab.new {mod, props}` when the terminal has no pane.
 - A path inside `openspec/changes/<name>/` (archived too) opens the whole change, on the tab for the file that was clicked; a spec file also selects its capability chip. A main spec opens alone. A file with `### Requirement:` headings, such as a main spec, gets the spec cards.
 - **Live**: the view watches the change folder (or the file's folder) with `watchFolder` and reloads when something changes. It redraws only when the content differs, so it follows an agent as it writes.
 - **Tasks**: clicking a checkbox flips `[ ]` ↔ `[x]` on that line of `tasks.md` with `writeTextFile(path, next, expected)`. If the file changed in the meantime, the write is rejected and a toast says to try again.
 - **Scenarios**: click a scenario header to fold it, or the `N scenarios` toggle to fold or unfold all of a requirement's scenarios.
-- **Review**: select text in any rendered block. The selection's source range is kept and highlighted in `t.accent` at 25%, and the composer appears with focus. **Add comment** saves `{key, label, start, end, source, quote, note}` to `shared("openspec-viewer.comments:<change or file path>")`, so comments survive restarts and are shared by every viewer of that change. Saved comments are highlighted in `t.ansi3` at 22% through `highlight_range`. If the text moved, the highlight follows the quoted Markdown found in the same block; if the quote is gone, no highlight is drawn.
+- **Review**: select text in any rendered block. The selection's source range is kept and highlighted in `t.accent` at 25%, and the composer appears with focus. **Add comment** saves `{key, label, start, end, source, quote, note}` to `shared("cellar-openspec-gui.comments:<change or file path>")`, so comments survive restarts and are shared by every viewer of that change. Saved comments are highlighted in `t.ansi3` at 22% through `highlight_range`. If the text moved, the highlight follows the quoted Markdown found in the same block; if the quote is gone, no highlight is drawn.
 - **Send** runs `hc send <terminal> <message>`, which pastes the message into the agent and presses Enter. The message lists each comment's location, its quote as `>` lines and the note, then asks the agent to revise the artifacts. The target is the terminal that was Cmd-clicked, else the first agent in the viewer's tab. On success the comments clear, a toast confirms, and `pane.focus {terminal}` moves to the agent. **Copy** puts the same message on the clipboard instead.
 - Links inside the rendered Markdown: `http(s)` opens in the browser; relative `.md` links open in the viewer; other files open with `open`.
 - Each pane remembers what it last showed (`localStorage.target`), so it reopens there after a restart.
@@ -39,8 +37,8 @@ A mod pane, usually split to the right of the terminal that was clicked. Everyth
 
 ## Built from
 
-- `mods/openspec-viewer/mod.json`: `place: "none"`, two `link_handlers` rules (`/openspec/changes/(archive/)?[^/]+/?$` and `(?i)/openspec/(changes|specs)/.+\.(md|markdown)$`), one `palette` entry running `pane.split`.
-- `link.js`: `handleLink` uses `panes()`, `setShared` and `run` (`pane.split`, `tab.new`, `openspec-viewer.open`).
+- `mods/cellar-openspec-gui/mod.json`: `place: "none"`, two `link_handlers` rules (`/openspec/changes/(archive/)?[^/]+/?$` and `(?i)/openspec/(changes|specs)/.+\.(md|markdown)$`), one `palette` entry running `pane.split`.
+- `link.js`: `handleLink` uses `panes()`, `setShared` and `run` (`pane.split`, `tab.new`, `cellar-openspec-gui.open`).
 - `parse.js`: pure functions with no herdr imports (`changeDirOf`, `classifyChange`, `parseSpec`, `parseTasks`, `toggleTaskLine`, `anchorComment`, `reviewMessage`), tested by `node test/parse.test.mjs`.
 - `main.js`: a `View` built from `TextView.markdown(...).selectable(true).on_selection_change().highlight_range().on_link_click()`, `TextareaState`/`Textarea`, `ScrollHandle`, and from herdr: `readTextFile`, `writeTextFile`, `watchFolder`, `exec` (`find`, `git`, `open`), `hc` (`send`), `shared`/`setShared`, `nextCommand`, `notify`, `panes`, `agents`, `terminals`, `focused`, `theme`, `settings`.
 - Programs: `find`, `git`, `open` (macOS), `hc`. No network access. It reads Markdown files the user Cmd-clicks and files in their change folder; it writes only `tasks.md`, and only when a checkbox is clicked.
@@ -58,7 +56,7 @@ A mod pane, usually split to the right of the terminal that was clicked. Everyth
 
 ## Done when
 
-- `herdr-app check ~/.config/herdr-app/mods/openspec-viewer` passes, and `node test/parse.test.mjs` prints `parse tests passed`.
+- `herdr-app check ~/.config/herdr-app/mods/cellar-openspec-gui` passes, and `node test/parse.test.mjs` prints `parse tests passed`.
 - Cmd-clicking `openspec/changes/<name>/tasks.md` in an agent's output opens a pane to the right on the Tasks tab, with the progress bar matching the file's checkboxes.
 - Cmd-clicking a delta spec opens on Specs, with ADDED/MODIFIED/REMOVED cards in their colors and foldable scenarios.
 - A second Cmd-click in the same tab reuses the open viewer instead of adding a pane.

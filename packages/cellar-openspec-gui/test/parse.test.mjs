@@ -1,6 +1,6 @@
 // node test/parse.test.mjs
 import assert from "node:assert/strict";
-import * as P from "../mods/openspec-viewer/parse.js";
+import * as P from "../mods/cellar-openspec-gui/parse.js";
 
 assert.equal(P.changeDirOf("/r/openspec/changes/add-x/specs/a/spec.md"), "/r/openspec/changes/add-x");
 assert.equal(P.changeDirOf("/r/openspec/changes/archive/2026-01-01-add-x/tasks.md"), "/r/openspec/changes/archive/2026-01-01-add-x");
