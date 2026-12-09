@@ -1,0 +1,94 @@
+#!/bin/sh
+# The cellar: browse and take Herdr mods à la carte.
+#   ./cellar                         list what's here
+#   ./cellar install <name>... [--copy]   link (or copy) mods into Herdr
+#   ./cellar remove <name>...        take them back out
+set -e
+
+ROOT="$(cd "$(dirname "$0")" && pwd)"
+MODS="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods"
+
+die() { echo "cellar: $*" >&2; exit 1; }
+
+pkg_dir() {
+  [ -n "$1" ] && [ -d "$ROOT/packages/$1/mods" ] || die "no package named '$1' (try ./cellar)"
+  echo "$ROOT/packages/$1"
+}
+
+# First paragraph line under the README's H1.
+blurb() {
+  awk 'NR>1 && /^#/ {exit} NR>1 && NF {print; exit}' "$1/README.md" 2>/dev/null | sed "s/\[\([^]]*\)\]([^)]*)/\1/g"
+}
+
+status() {
+  dest="$MODS/$(basename "$1")"
+  if [ -L "$dest" ]; then echo "linked"
+  elif [ -d "$dest" ]; then echo "installed"
+  else echo "-"
+  fi
+}
+
+list() {
+  printf '%-24s %-10s %s\n' PACKAGE STATUS WHAT
+  for p in "$ROOT"/packages/*/; do
+    [ -d "$p/mods" ] || continue
+    name=$(basename "$p")
+    st="-"
+    for m in "$p"mods/*/; do st=$(status "$m"); done
+    printf '%-24s %-10s %s\n' "$name" "$st" "$(blurb "$p")"
+  done
+}
+
+install_pkg() {
+  copy=$1; shift
+  mkdir -p "$MODS"
+  for name in "$@"; do
+    dir=$(pkg_dir "$name")
+    for src in "$dir"/mods/*/; do
+      src=${src%/}
+      dest="$MODS/$(basename "$src")"
+      if [ -e "$dest" ] && [ ! -L "$dest" ]; then
+        die "$dest already exists and isn't a link; move it aside first"
+      fi
+      rm -f "$dest"
+      if [ "$copy" = 1 ]; then cp -R "$src" "$dest"; echo "copied  $dest"
+      else ln -s "$src" "$dest"; echo "linked  $dest -> $src"
+      fi
+      if command -v herdr-app >/dev/null; then herdr-app check "$dest" || true; fi
+    done
+  done
+}
+
+remove_pkg() {
+  for name in "$@"; do
+    dir=$(pkg_dir "$name")
+    for src in "$dir"/mods/*/; do
+      dest="$MODS/$(basename "$src")"
+      if [ -L "$dest" ]; then
+        case $(readlink "$dest") in
+          "$ROOT"/*) rm -f "$dest"; echo "removed $dest" ;;
+          *) echo "skipped $dest (links somewhere else)" >&2 ;;
+        esac
+      elif [ -d "$dest" ]; then rm -rf "$dest"; echo "removed $dest"
+      fi
+    done
+  done
+}
+
+cmd=${1:-list}; [ $# -gt 0 ] && shift
+case $cmd in
+  list|ls) list ;;
+  install|add)
+    copy=0; names=""
+    for a in "$@"; do
+      case $a in --copy) copy=1 ;; -*) die "unknown flag $a" ;; *) names="$names $a" ;; esac
+    done
+    [ -n "$names" ] || die "install what? (try ./cellar)"
+    # shellcheck disable=SC2086
+    install_pkg "$copy" $names ;;
+  remove|rm)
+    [ $# -gt 0 ] || die "remove what?"
+    remove_pkg "$@" ;;
+  -h|--help|help) sed -n '2,5s/^# \{0,1\}//p' "$0" ;;
+  *) die "unknown command '$cmd' (list, install, remove)" ;;
+esac
