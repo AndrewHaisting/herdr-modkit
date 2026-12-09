@@ -1,6 +1,6 @@
 # OpenSpec Viewer
 
-Cmd-click an OpenSpec change (or any Markdown file) in an agent's output and it opens rendered in a pane beside that terminal: proposal, design, delta specs and tasks as tabs, with a task progress bar. Select text to leave review comments, then send them all to the agent in one message.
+Cmd-click an OpenSpec change or spec in an agent's output and it opens rendered in a pane beside that terminal: proposal, design, delta specs and tasks as tabs, with a task progress bar. Select text to leave review comments, then send them all to the agent in one message.
 
 ![OpenSpec Viewer](preview.png)
 
@@ -26,8 +26,8 @@ A mod pane, usually split to the right of the terminal that was clicked. Everyth
 
 ## How it behaves
 
-- **Cmd-click** (Ctrl-click off macOS) on a terminal link that matches either `link_handlers` rule (any `.md`/`.markdown` file, or an `openspec/changes/<name>` folder) runs `link.js`. If the clicked terminal's tab already has an `openspec-viewer` pane, the handler writes `{path, change, terminal, tab, nonce}` to `shared("openspec-viewer.request")` and runs `openspec-viewer.open`. That viewer's `nextCommand()` loop takes the request when its `tab` matches and switches to the new file. Otherwise the handler runs `pane.split {direction: "right", pane, mod: "openspec-viewer", props: target}`, or `tab.new {mod, props}` when the terminal has no pane.
-- A path inside `openspec/changes/<name>/` (archived too) opens the whole change, on the tab for the file that was clicked; a spec file also selects its capability chip. Any other Markdown file opens alone. A file with `### Requirement:` headings, such as a main spec, gets the spec cards.
+- **Cmd-click** (Ctrl-click off macOS) on a terminal link that matches either `link_handlers` rule (a Markdown file under `openspec/changes/` or `openspec/specs/`, or an `openspec/changes/<name>` folder) runs `link.js`. If the clicked terminal's tab already has an `openspec-viewer` pane, the handler writes `{path, change, terminal, tab, nonce}` to `shared("openspec-viewer.request")` and runs `openspec-viewer.open`. That viewer's `nextCommand()` loop takes the request when its `tab` matches and switches to the new file. Otherwise the handler runs `pane.split {direction: "right", pane, mod: "openspec-viewer", props: target}`, or `tab.new {mod, props}` when the terminal has no pane.
+- A path inside `openspec/changes/<name>/` (archived too) opens the whole change, on the tab for the file that was clicked; a spec file also selects its capability chip. A main spec opens alone. A file with `### Requirement:` headings, such as a main spec, gets the spec cards.
 - **Live**: the view watches the change folder (or the file's folder) with `watchFolder` and reloads when something changes. It redraws only when the content differs, so it follows an agent as it writes.
 - **Tasks**: clicking a checkbox flips `[ ]` ↔ `[x]` on that line of `tasks.md` with `writeTextFile(path, next, expected)`. If the file changed in the meantime, the write is rejected and a toast says to try again.
 - **Scenarios**: click a scenario header to fold it, or the `N scenarios` toggle to fold or unfold all of a requirement's scenarios.
@@ -39,7 +39,7 @@ A mod pane, usually split to the right of the terminal that was clicked. Everyth
 
 ## Built from
 
-- `mods/openspec-viewer/mod.json`: `place: "none"`, two `link_handlers` rules (`/openspec/changes/(archive/)?[^/]+/?$` and `(?i)\.(md|markdown)$`), one `palette` entry running `pane.split`.
+- `mods/openspec-viewer/mod.json`: `place: "none"`, two `link_handlers` rules (`/openspec/changes/(archive/)?[^/]+/?$` and `(?i)/openspec/(changes|specs)/.+\.(md|markdown)$`), one `palette` entry running `pane.split`.
 - `link.js`: `handleLink` uses `panes()`, `setShared` and `run` (`pane.split`, `tab.new`, `openspec-viewer.open`).
 - `parse.js`: pure functions with no herdr imports (`changeDirOf`, `classifyChange`, `parseSpec`, `parseTasks`, `toggleTaskLine`, `anchorComment`, `reviewMessage`), tested by `node test/parse.test.mjs`.
 - `main.js`: a `View` built from `TextView.markdown(...).selectable(true).on_selection_change().highlight_range().on_link_click()`, `TextareaState`/`Textarea`, `ScrollHandle`, and from herdr: `readTextFile`, `writeTextFile`, `watchFolder`, `exec` (`find`, `git`, `open`), `hc` (`send`), `shared`/`setShared`, `nextCommand`, `notify`, `panes`, `agents`, `terminals`, `focused`, `theme`, `settings`.
@@ -49,7 +49,7 @@ A mod pane, usually split to the right of the terminal that was clicked. Everyth
 
 - Read props with `props()`. In testing, the `init` argument didn't carry the pane's props.
 - `localStorage` is scoped by mod and props, so a pane's saved target only applies to that same pane. Comments live in `shared()` so every viewer sees them.
-- The `.md` rule takes every Markdown Cmd-click in the layout. To keep opening other Markdown in your editor, delete that rule from `mod.json`; only OpenSpec change folders and their files will then open here.
+- Only OpenSpec paths are claimed; every other Markdown Cmd-click falls through to the usual opener. Widening the second rule to `(?i)\.(md|markdown)$` makes it a general Markdown viewer.
 - Remote terminals: Herdr passes `link.path = null` for remote paths, so the handler passes and the usual opener runs. Only local files open.
 - `hc send` presses Enter after pasting. Read the drawer before you send.
 - No scrolling to a clicked line. `TextView` has no API to scroll to a source line, so `link.line` is stored but unused.

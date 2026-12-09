@@ -1,6 +1,6 @@
 # OpenSpec Viewer for Herdr
 
-A [Herdr](https://herdr.dev) mod. Cmd-click an [OpenSpec](https://github.com/Fission-AI/OpenSpec) change, or any Markdown file, in an agent's output, and it opens rendered in a pane beside the agent.
+A [Herdr](https://herdr.dev) mod. Cmd-click an [OpenSpec](https://github.com/Fission-AI/OpenSpec) change or spec in an agent's output, and it opens rendered in a pane beside the agent.
 
 ![OpenSpec Viewer](preview.png)
 
@@ -9,7 +9,7 @@ A [Herdr](https://herdr.dev) mod. Cmd-click an [OpenSpec](https://github.com/Fis
 - **Clickable tasks.** Ticking a box updates `tasks.md`.
 - **Live.** The view follows the agent as it edits the files.
 - **Review.** Select text, write a comment, and send all your comments to the agent in one message.
-- **Any Markdown.** Other `.md` files open rendered too.
+- **OpenSpec only.** Other `.md` files keep opening the usual way.
 
 ## Install
 
@@ -28,8 +28,6 @@ To install a plain copy instead of a link, run `cp -R mods/openspec-viewer ~/.co
 
 - Cmd-click a path such as `openspec/changes/add-thing/tasks.md` in a terminal.
 - Or open the command palette and run **OpenSpec viewer** to choose from the repo's changes.
-
-If you'd rather other Markdown files kept opening in your editor, remove the `.md` rule from `mods/openspec-viewer/mod.json`.
 
 ## Develop
 
