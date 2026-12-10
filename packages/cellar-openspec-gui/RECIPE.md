@@ -9,9 +9,9 @@ A mod pane, usually split to the right of the terminal that was clicked. Everyth
 - **Header** (`t.chrome` background, 1px `t.border` bottom border, 18px side padding):
   - A small pill on the left reading `OPENSPEC`, `SPEC` (a main spec file) or `MARKDOWN`, tinted `t.accent` at 15% alpha with `t.accent` text, bold, 3px smaller than base.
   - The change name with the date prefix removed (e.g. `add-net-worth-page`), or the file name. Semibold, 2px larger than base, truncated.
-  - An `ARCHIVED` pill for changes under `changes/archive/`.
+  - For a change, a stage pill from `diskStage` in `stage.js`: `ARCHIVED` under `changes/archive/`; otherwise `DRAFTING` until there's a proposal, a delta spec and `tasks.md`; then `READY` (no task done, or no tasks), `APPLYING` (some done) or `IMPLEMENTED` (all done). Colours: Drafting and Archived `t.muted`, Ready and Applying `t.accent`, Implemented `t.ansi2`. Same pill style as the kind pill. Single files and the picker get no stage pill.
   - Buttons on the right, 26px tall with 7px corners, `t.raised` background, `t.border` border: **Comments N** (disabled at 0), **Changes** (back to the picker), **Reveal** (shows the file in Finder).
-  - Under the title, the path relative to the repo (`openspec/changes/...`) in `t.dim`, 2px smaller.
+  - Under the title, the path relative to the repo (`openspec/changes/...`) in `t.dim`, 2px smaller. For a change, the **live stage** sits on the right of that row in `t.working`: a 6px dot pulsing its opacity (`loop("opacity", {from: 0.25, to: 1, period: 1600})`), then `<agent> · <word>`, such as `Claude · applying`. The agent is the review terminal (`agentTerminal()`), named by the first word of its `program.name`. The stage comes from that terminal's `labels` in `terminals()` via `liveStage`: `openspec.stage` must be a known stage (`explore`, `propose`, `apply`, `archive`, `sync`, `update`, `verify`), and when `openspec.change` is set it must equal the change name without its date. `terminals()` is live, so the text appears and disappears as the labels change.
   - For a change with tasks: a 6px rounded progress track (`t.raised`) filled `t.accent`, or `t.ansi2` (green) once every task is done, with `done/total tasks` to its right.
   - Tabs: `Proposal`, `Design`, `Specs N`, `Tasks done/total`, then any other `.md` files in the change by relative name. Only artifacts that exist get a tab. The selected tab has a 2px `t.accent` bottom border and `t.foreground` text; the others are `t.muted`.
 - **Body**: a vertical scroll area (`t.surface`), 18px side padding, 12px gap between blocks.
@@ -40,6 +40,8 @@ A mod pane, usually split to the right of the terminal that was clicked. Everyth
 - `mods/cellar-openspec-gui/mod.json`: `place: "none"`, two `link_handlers` rules (`/openspec/changes/(archive/)?[^/]+/?$` and `(?i)/openspec/(changes|specs)/.+\.(md|markdown)$`), one `palette` entry running `pane.split`.
 - `link.js`: `handleLink` uses `panes()`, `setShared` and `run` (`pane.split`, `tab.new`, `cellar-openspec-gui.open`).
 - `parse.js`: pure functions with no herdr imports (`changeDirOf`, `classifyChange`, `parseSpec`, `parseTasks`, `toggleTaskLine`, `anchorComment`, `reviewMessage`), tested by `node test/parse.test.mjs`.
+- `stage.js`: pure stage vocabulary shared by the viewer and the hook (`diskStage`, `liveStage`, `stageForSkill`, `stageForPrompt`, `slashCommand`, `pickChange`, `STAGES`), tested by `node test/stage.test.mjs`.
+- `hooks/openspec-stage.mjs` (package root, outside the mod folder, so it isn't installed into Herdr): a Claude Code hook for `PreToolUse` (matcher `Skill`), `UserPromptSubmit`, `Stop` and `SessionEnd`. It reads the event JSON from stdin and, when `HC_TERMINAL_ID` is set, runs `hc label $HC_TERMINAL_ID openspec.stage=… openspec.change=…` through `execFile` with a 2s timeout. Each event does one thing: an OpenSpec skill or slash command sets the stage; the change label is set to the first argument word that names a folder in `openspec/changes/` (found by walking up from `cwd`), and removed if no word does; a plain prompt, `Stop` or `SessionEnd` removes both labels. It always exits 0 and prints nothing. It imports `../mods/cellar-openspec-gui/stage.js`.
 - `main.js`: a `View` built from `TextView.markdown(...).selectable(true).on_selection_change().highlight_range().on_link_click()`, `TextareaState`/`Textarea`, `ScrollHandle`, and from herdr: `readTextFile`, `writeTextFile`, `watchFolder`, `exec` (`find`, `git`, `open`), `hc` (`send`), `shared`/`setShared`, `nextCommand`, `notify`, `panes`, `agents`, `terminals`, `focused`, `theme`, `settings`.
 - Programs: `find`, `git`, `open` (macOS), `hc`. No network access. It reads Markdown files the user Cmd-clicks and files in their change folder; it writes only `tasks.md`, and only when a checkbox is clicked.
 
@@ -56,7 +58,9 @@ A mod pane, usually split to the right of the terminal that was clicked. Everyth
 
 ## Done when
 
-- `herdr-app check ~/.config/herdr-app/mods/cellar-openspec-gui` passes, and `node test/parse.test.mjs` prints `parse tests passed`.
+- `herdr-app check ~/.config/herdr-app/mods/cellar-openspec-gui` passes, and `node test/parse.test.mjs` prints `parse tests passed`, and `node test/stage.test.mjs` prints `stage tests passed`.
+- Opening a change shows a stage pill that matches its files, and ticking a task moves it from READY to APPLYING.
+- With the hook configured, `/opsx:apply <change>` shows `Claude · applying` in the header while the turn runs, and it disappears when the turn ends.
 - Cmd-clicking `openspec/changes/<name>/tasks.md` in an agent's output opens a pane to the right on the Tasks tab, with the progress bar matching the file's checkboxes.
 - Cmd-clicking a delta spec opens on Specs, with ADDED/MODIFIED/REMOVED cards in their colors and foldable scenarios.
 - A second Cmd-click in the same tab reuses the open viewer instead of adding a pane.
