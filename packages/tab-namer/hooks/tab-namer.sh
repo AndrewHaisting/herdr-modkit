@@ -1,5 +1,5 @@
 #!/bin/bash
-# Claude Code & Antigravity Stop hook: keep the Herdr tab holding this session
+# Claude Code & Antigravity hook: keep the Herdr tab holding this session
 # named after what the session is actually doing. Every few prompts it asks a
 # fast model (Haiku for Claude Code, Gemini 4 Hydrogen Low for Antigravity) for
 # a short name and runs `herdr-app do tab.rename`.
@@ -7,8 +7,10 @@
 # - Only inside Herdr (HC_TERMINAL_ID set), and only with jq and the agent CLI
 #   (`claude` or `agy`) on PATH.
 # - Only touches a tab that is unnamed (Herdr shows its number) or that this
-#   hook named last. Rename a tab yourself and the hook leaves it alone.
-# - Renames after prompts 1, 2, 4, then every 4th (8, 12, ...).
+#   hook named last (tracked per tab, so starting a new session in the same tab
+#   still updates its name). Rename a tab yourself and the hook leaves it alone.
+# - Names immediately on prompt 1 (PreInvocation / UserPromptSubmit), then
+#   updates on Stop after prompts 2, 4, 6, 8, ...
 # - Runs in the background, so it never slows a turn down.
 #
 # Naming rules: the RULES below, or your own in
@@ -41,6 +43,12 @@ if [ -z "$MODE" ]; then
   fi
 fi
 
+hook_event=$(jq -r '.hookEventName // .hook_event_name // empty' <<<"$input" 2>/dev/null)
+if [ "$hook_event" = "PreInvocation" ]; then
+  inv=$(jq -r '.invocationNum // 0' <<<"$input" 2>/dev/null)
+  [ "$inv" = "0" ] || done_exit
+fi
+
 if [ "$MODE" = "agy" ]; then
   command -v agy >/dev/null || done_exit
 else
@@ -63,61 +71,91 @@ run() {
     session=$(jq -r '.session_id // empty' <<<"$input")
     transcript=$(jq -r '.transcript_path // empty' <<<"$input")
   fi
-  [ -n "$session" ] && [ -f "$transcript" ] || return
+  [ -n "$session" ] || return
 
-  if [ "$MODE" = "agy" ]; then
-    prompts=$(jq -r '
-      select(.type == "USER_INPUT" and (.source == "USER_EXPLICIT" or (.source | not)))
-      | .content | select(type == "string")
-      | if test("<USER_REQUEST>") then
-          capture("(?s)<USER_REQUEST>(?<r>.*?)</USER_REQUEST>").r
-        else . end
-      | gsub("(?s)<(ADDITIONAL_METADATA|USER_SETTINGS_CHANGE|system-reminder)>.*?</(ADDITIONAL_METADATA|USER_SETTINGS_CHANGE|system-reminder)>"; "")
-      | gsub("^\\s+|\\s+$"; "")
-      | select(length > 0)
-      | gsub("\\s+"; " ") | .[0:400]' "$transcript" 2>/dev/null)
-  else
-    prompts=$(jq -r '
-      select(.type == "user" and (.isMeta | not))
-      | .message.content | select(type == "string")
-      | gsub("(?s)<system-reminder>.*?</system-reminder>"; "")
-      | select(test("^\\s*<(command-|local-command)") | not)
-      | gsub("\\s+"; " ") | .[0:400]' "$transcript" 2>/dev/null)
-  fi
-  count=$(grep -c . <<<"$prompts")
-  [ "$count" -gt 0 ] || return
+  is_early=""
+  case "$hook_event" in PreInvocation|UserPromptSubmit) is_early=1 ;; esac
+
   sf="$STATE/$session.json"
   last_count=$(jq -r '.count // 0' "$sf" 2>/dev/null || echo 0)
   last_name=$(jq -r '.name // empty' "$sf" 2>/dev/null)
+  if [ -n "$is_early" ] && [ "$last_count" -gt 0 ]; then
+    return
+  fi
+
+  prompts=""
+  if [ -f "$transcript" ]; then
+    if [ "$MODE" = "agy" ]; then
+      prompts=$(jq -r '
+        select(.type == "USER_INPUT" and (.source == "USER_EXPLICIT" or (.source | not)))
+        | .content | select(type == "string")
+        | if test("<USER_REQUEST>") then
+            capture("(?s)<USER_REQUEST>(?<r>.*?)</USER_REQUEST>").r
+          else . end
+        | gsub("(?s)<(ADDITIONAL_METADATA|USER_SETTINGS_CHANGE|system-reminder)>.*?</(ADDITIONAL_METADATA|USER_SETTINGS_CHANGE|system-reminder)>"; "")
+        | gsub("^\\s+|\\s+$"; "")
+        | select(length > 0)
+        | gsub("\\s+"; " ") | .[0:400]' "$transcript" 2>/dev/null)
+    else
+      prompts=$(jq -r '
+        select(.type == "user" and (.isMeta | not))
+        | .message.content | select(type == "string")
+        | gsub("(?s)<system-reminder>.*?</system-reminder>"; "")
+        | select(test("^\\s*<(command-|local-command)") | not)
+        | gsub("\\s+"; " ") | .[0:400]' "$transcript" 2>/dev/null)
+    fi
+  elif [ -z "$is_early" ]; then
+    return
+  fi
+
+  if [ -z "$prompts" ] && [ -n "$is_early" ]; then
+    prompts=$(jq -r '
+      (.lastUserInput // .prompt // empty) | select(type == "string")
+      | gsub("^\\s+|\\s+$"; "")
+      | select(length > 0)
+      | gsub("\\s+"; " ") | .[0:400]' <<<"$input" 2>/dev/null)
+  fi
+
+  count=$(grep -c . <<<"$prompts")
+  [ "$count" -gt 0 ] || return
+  if [ -n "$is_early" ] && [ "$count" -ne 1 ]; then
+    return
+  fi
   [ "$count" -gt "$last_count" ] || return
-  case "$count" in 1|2|4) ;; *) [ $((count % 4)) -eq 0 ] || return ;; esac
+  case "$count" in 1|2) ;; *) [ $((count % 2)) -eq 0 ] || return ;; esac
   tab=$(herdr-app ls 2>/dev/null | jq -c --arg t "$HC_TERMINAL_ID" '
     first(.spaces[].tabs[] | select(any(.terminals[]; .terminal == $t)))')
   [ -n "$tab" ] || return
   tab_id=$(jq -r .id <<<"$tab")
   tab_name=$(jq -r '.name // ""' <<<"$tab")
-  if ! [[ "$tab_name" =~ ^[0-9]+$ || -z "$tab_name" || "$tab_name" == "$last_name" ]]; then
+  tab_key=${tab_id//[^a-zA-Z0-9._-]/_}
+  tf="$STATE/tab-$tab_key.json"
+  tab_last_name=$(jq -r '.name // empty' "$tf" 2>/dev/null)
+  if ! [[ "$tab_name" =~ ^[0-9]+$ || -z "$tab_name" || ( -n "$last_name" && "$tab_name" == "$last_name" ) || ( -n "$tab_last_name" && "$tab_name" == "$tab_last_name" ) ]]; then
     echo "$(date '+%F %T') $session: tab named \"$tab_name\" by someone else, skipping" >>"$STATE/log"
     jq -n --argjson c "$count" --arg n "$last_name" '{count:$c, name:$n}' >"$sf"
     return
   fi
   first=$(head -1 <<<"$prompts")
   recent=$(tail -4 <<<"$prompts")
-  if [ "$MODE" = "agy" ]; then
-    reply=$(jq -r 'select(.type == "PLANNER_RESPONSE") | .content | select(type == "string" and length > 0)' \
-      "$transcript" 2>/dev/null | tail -c 1200)
-  else
-    reply=$(jq -r 'select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text' \
-      "$transcript" 2>/dev/null | tail -c 1200)
+  reply=""
+  if [ -f "$transcript" ]; then
+    if [ "$MODE" = "agy" ]; then
+      reply=$(jq -r 'select(.type == "PLANNER_RESPONSE") | .content | select(type == "string" and length > 0)' \
+        "$transcript" 2>/dev/null | tail -c 1200)
+    else
+      reply=$(jq -r 'select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text' \
+        "$transcript" 2>/dev/null | tail -c 1200)
+    fi
   fi
   prompt=$(printf '%s\n\nFirst request:\n%s\n\nRecent requests:\n%s\n\nLatest reply (end):\n%s\n\nCurrent name: %s\n' \
     "$RULES" "$first" "$recent" "$reply" "${last_name:-none}")
   if [ "$MODE" = "agy" ]; then
     agy_model="${HERDR_TAB_NAMER_AGY_MODEL:-gemini-4-hydrogen-low}"
-    raw=$(HERDR_TAB_NAMER=1 HC_TERMINAL_ID= agy --model "$agy_model" --disable-slash-commands --output-format text -p "$prompt" 2>>"$STATE/log")
+    raw=$(HERDR_TAB_NAMER=1 HC_TERMINAL_ID= agy --model "$agy_model" --disable-slash-commands --output-format text -p "$prompt" 2>>"$STATE/log") || return
   else
     raw=$(printf '%s' "$prompt" |
-      HERDR_TAB_NAMER=1 HC_TERMINAL_ID= claude -p --model haiku --no-session-persistence 2>>"$STATE/log")
+      HERDR_TAB_NAMER=1 HC_TERMINAL_ID= claude -p --model haiku --no-session-persistence 2>>"$STATE/log") || return
   fi
   name=$(printf '%s\n' "$raw" | tr -d '\r' | awk 'NF {print; exit}' |
     sed -E 's/^["“'\'']+|["”'\''.]+$//g' | cut -c1-40)
@@ -128,6 +166,7 @@ run() {
   fi
   echo "$(date '+%F %T') $session: prompt $count -> \"$name\"" >>"$STATE/log"
   jq -n --argjson c "$count" --arg n "$name" '{count:$c, name:$n}' >"$sf"
+  jq -n --arg n "$name" '{name:$n}' >"$tf"
 }
 
 if [ -n "$TAB_NAMER_FOREGROUND" ]; then run; done_exit; fi   # for tests

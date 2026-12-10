@@ -27,7 +27,9 @@ EOF
 # Fake claude: prints a fixed name and saves the prompt it got.
 cat >"$T/bin/claude" <<EOF
 #!/bin/bash
-cat >"$T/prompt.txt"; echo '"Fix login redirect."'
+cat >"$T/prompt.txt"
+if [ -n "\${FAKE_FAIL:-}" ]; then echo "You've hit your 5-hour limit"; exit 1; fi
+echo '"Fix login redirect."'
 EOF
 # Fake agy: saves args and the -p prompt, prints a fixed name.
 cat >"$T/bin/agy" <<EOF
@@ -39,6 +41,7 @@ while [ \$# -gt 0 ]; do
     *) shift ;;
   esac
 done
+if [ -n "\${FAKE_FAIL:-}" ]; then echo "quota exceeded"; exit 1; fi
 echo '"Update tab title."'
 EOF
 chmod +x "$T/bin/"*
@@ -70,6 +73,37 @@ echo "Old hook name" >"$T/tab_name"
 jq -n '{count:3, name:"Old hook name"}' >"$T/home/.local/state/herdr-tab-namer/s1.json"
 transcript 4; hook
 check "renames a tab it named itself, at prompt 4" renamed
+
+echo "Fix login redirect" >"$T/tab_name"; transcript 5; hook
+check "skips prompt 5" '! [ -s "$T/do.log" ]'
+
+echo "Old hook name" >"$T/tab_name"
+jq -n '{name:"Old hook name"}' >"$T/home/.local/state/herdr-tab-namer/tab-tb1.json"
+transcript 6; hook
+check "renames at prompt 6 (every 2nd prompt)" renamed
+
+# New session in the same tab previously named by tab-namer still renames.
+echo "Fix login redirect" >"$T/tab_name"
+jq -n '{name:"Fix login redirect"}' >"$T/home/.local/state/herdr-tab-namer/tab-tb1.json"
+transcript 1
+: >"$T/do.log"
+jq -nc --arg p "$T/t.jsonl" '{session_id:"s2", transcript_path:$p}' |
+  env PATH="$T/bin:$PATH" HOME="$T/home" XDG_STATE_HOME= XDG_CONFIG_HOME= \
+    HC_TERMINAL_ID=t1 TAB_NAMER_FOREGROUND=1 bash "$HOOK"
+check "new session in tab previously named by tab-namer is not skipped" \
+  '! grep -q "s2:.*by someone else" "$T/home/.local/state/herdr-tab-namer/log"'
+
+# UserPromptSubmit names immediately on prompt 1 even before transcript exists.
+rm -rf "$T/home/.local"; echo 1 >"$T/tab_name"; : >"$T/do.log"
+jq -nc --arg p "$T/missing.jsonl" '{session_id:"s3", transcript_path:$p, hook_event_name:"UserPromptSubmit", prompt:"Build billing page"}' |
+  env PATH="$T/bin:$PATH" HOME="$T/home" XDG_STATE_HOME= XDG_CONFIG_HOME= \
+    HC_TERMINAL_ID=t1 TAB_NAMER_FOREGROUND=1 bash "$HOOK"
+check "claude: UserPromptSubmit names immediately on prompt 1" 'renamed && grep -q "Build billing page" "$T/prompt.txt"'
+
+# Non-zero CLI exit does not overwrite tab name with error output.
+rm -rf "$T/home/.local"; echo 1 >"$T/tab_name"; transcript 1
+FAKE_FAIL=1 hook
+check "claude: non-zero CLI exit does not rename tab" '! [ -s "$T/do.log" ]'
 
 echo "my name" >"$T/tab_name"; transcript 8; hook
 check "leaves a tab you named alone" '! [ -s "$T/do.log" ]'
@@ -133,6 +167,41 @@ echo "my agy tab" >"$T/tab_name"; agy_transcript 8
 agy_hook --agy >/dev/null
 check "agy: leaves a tab you named alone" '! [ -s "$T/do.log" ]'
 
+# New Antigravity session in a tab previously named by tab-namer still renames.
+echo "Previous session name" >"$T/tab_name"
+jq -n '{name:"Previous session name"}' >"$T/home/.local/state/herdr-tab-namer/tab-tb1.json"
+agy_transcript 1
+: >"$T/do.log"
+jq -nc --arg p "$T/agy.jsonl" '{conversationId:"c2", transcriptPath:$p, hookEventName:"Stop"}' |
+  env PATH="$T/bin:$PATH" HOME="$T/home" XDG_STATE_HOME= XDG_CONFIG_HOME= \
+    HC_TERMINAL_ID=t1 TAB_NAMER_FOREGROUND=1 bash "$HOOK" --agy >/dev/null
+check "agy: new session in tab previously named by tab-namer still renames" agy_renamed
+
+# PreInvocation names immediately on prompt 1 (invocationNum 0) and skips invocationNum > 0.
+rm -rf "$T/home/.local"; echo 1 >"$T/tab_name"; : >"$T/do.log"
+out=$(jq -nc --arg p "$T/missing-agy.jsonl" '{conversationId:"c3", transcriptPath:$p, hookEventName:"PreInvocation", invocationNum:1, lastUserInput:"Tool follow-up"}' |
+  env PATH="$T/bin:$PATH" HOME="$T/home" XDG_STATE_HOME= XDG_CONFIG_HOME= \
+    HC_TERMINAL_ID=t1 TAB_NAMER_FOREGROUND=1 bash "$HOOK" --agy)
+check "agy: PreInvocation skips invocationNum > 0 and prints {}" '! [ -s "$T/do.log" ] && [ "$out" = "{}" ]'
+
+out=$(jq -nc --arg p "$T/missing-agy.jsonl" '{conversationId:"c3", transcriptPath:$p, hookEventName:"PreInvocation", invocationNum:0, lastUserInput:"Investigate hook latency"}' |
+  env PATH="$T/bin:$PATH" HOME="$T/home" XDG_STATE_HOME= XDG_CONFIG_HOME= \
+    HC_TERMINAL_ID=t1 TAB_NAMER_FOREGROUND=1 bash "$HOOK" --agy)
+check "agy: PreInvocation (invocationNum 0) names immediately on prompt 1" \
+  'agy_renamed && [ "$out" = "{}" ] && grep -q "Investigate hook latency" "$T/agy-prompt.txt"'
+
+# Subsequent Stop on prompt 1 does not duplicate the rename.
+echo "Update tab title" >"$T/tab_name"; agy_transcript 1; : >"$T/do.log"
+jq -nc --arg p "$T/agy.jsonl" '{conversationId:"c3", transcriptPath:$p, hookEventName:"Stop"}' |
+  env PATH="$T/bin:$PATH" HOME="$T/home" XDG_STATE_HOME= XDG_CONFIG_HOME= \
+    HC_TERMINAL_ID=t1 TAB_NAMER_FOREGROUND=1 bash "$HOOK" --agy >/dev/null
+check "agy: Stop on prompt 1 skips after PreInvocation already named it" '! [ -s "$T/do.log" ]'
+
+# Non-zero agy exit does not rename tab to error output.
+rm -rf "$T/home/.local"; echo 1 >"$T/tab_name"; agy_transcript 1
+FAKE_FAIL=1 agy_hook --agy >/dev/null
+check "agy: non-zero CLI exit does not rename tab" '! [ -s "$T/do.log" ]'
+
 rm -rf "$T/home/.local"; echo 3 >"$T/tab_name"; agy_transcript 1
 out=$(TERM_ID= agy_hook --agy)
 check "agy: does nothing outside Herdr and still prints {}" '! [ -s "$T/do.log" ] && [ "$out" = "{}" ]'
@@ -158,10 +227,12 @@ cellar() { "$ROOT/cellar" "$@" >/dev/null; }
 cellar install tab-namer
 check "install adds the Stop hook with the package path" \
   "jq -e --arg c '\"$PKG/hooks/tab-namer.sh\"' 'any(.hooks.Stop[].hooks[]; .command == \$c)' '$S' >/dev/null"
+check "install adds the UserPromptSubmit hook with the package path" \
+  "jq -e --arg c '\"$PKG/hooks/tab-namer.sh\"' 'any(.hooks.UserPromptSubmit[].hooks[]; .command == \$c)' '$S' >/dev/null"
 check "install keeps your other settings and hooks" \
   "jq -e '.model == \"opus\" and .hooks.PreToolUse[0].hooks[0].command == \"guard.sh\" and .hooks.Stop[0].hooks[0].command == \"other-stop.sh\"' '$S' >/dev/null"
-check "install adds the Antigravity Stop hook with the package path" \
-  "jq -e --arg c '\"$PKG/hooks/tab-namer.sh\" --agy' '.\"tab-namer\".Stop[0].command == \$c' '$A' >/dev/null"
+check "install adds the Antigravity Stop and PreInvocation hooks with the package path" \
+  "jq -e --arg c '\"$PKG/hooks/tab-namer.sh\" --agy' '.\"tab-namer\".Stop[0].command == \$c and .\"tab-namer\".PreInvocation[0].command == \$c' '$A' >/dev/null"
 check "install keeps your other Antigravity hooks" \
   "jq -e '.\"lint-checker\".PostToolUse[0].hooks[0].command == \"./lint.sh\"' '$A' >/dev/null"
 check "list shows it as hooked" '"$ROOT/cellar" | grep -Eq "^tab-namer +hooked"'
