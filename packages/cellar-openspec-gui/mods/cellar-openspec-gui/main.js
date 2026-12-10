@@ -12,6 +12,7 @@ import {
   classifyChange, looksLikeSpec, parseSpec, opCounts, parseTasks, toggleTaskLine,
   anchorComment, reviewMessage, relToRepo,
 } from "./parse.js";
+import { diskStage, liveStage } from "./stage.js";
 
 const MOD = "cellar-openspec-gui";
 const OPS = {
@@ -19,6 +20,15 @@ const OPS = {
   MODIFIED: { label: "MODIFIED", color: (t) => t.ansi3 },
   REMOVED: { label: "REMOVED", color: (t) => t.ansi1 },
   RENAMED: { label: "RENAMED", color: (t) => t.ansi4 },
+};
+
+// Stage pill colours, by diskStage id.
+const STAGE_COLORS = {
+  drafting: (t) => t.muted,
+  ready: (t) => t.accent,
+  applying: (t) => t.accent,
+  implemented: (t) => t.ansi2,
+  archived: (t) => t.muted,
 };
 
 // "#rrggbb" + alpha, for tints. Leaves other color forms alone.
@@ -254,6 +264,18 @@ export default class OpenSpecViewer extends View {
     return a?.address ?? null;
   }
 
+  /** The OpenSpec workflow the review agent is running on this change, from
+   *  its terminal's labels: { agent, stage, word }, or null. */
+  liveAgentStage() {
+    const term = this.agentTerminal();
+    if (!term) return null;
+    const live = liveStage(terminals().find((x) => x.address === term)?.labels, this.target?.change);
+    if (!live) return null;
+    // "Claude Code" → "Claude": the subtitle row is short.
+    const name = agents().find((a) => a.address === term)?.program?.name ?? "Agent";
+    return { ...live, agent: name.split(/\s+/)[0] };
+  }
+
   async sendComments(cx) {
     const list = this.comments();
     const term = this.agentTerminal();
@@ -338,11 +360,14 @@ export default class OpenSpecViewer extends View {
     const title = !tg ? "OpenSpec" : tg.change ? changeName(tg.change) : basename(tg.path);
     const sub = !tg ? (this.pickerRoot ?? "") : relToRepo(tg.change ?? tg.path);
     const kind = !tg || tg.change ? "OPENSPEC" : looksLikeSpec(d?.file?.text ?? "") ? "SPEC" : "MARKDOWN";
+    const isChange = Boolean(tg?.change && d?.kind === "change");
+    const stage = isChange ? diskStage(tg.change, d, d.tasksDoc) : null;
+    const live = isChange ? this.liveAgentStage() : null;
 
     const top = h_flex().items_center().gap(8)
       .child(this.pill(t, kind, t.accent))
       .child(div().flex_1().min_w(0).truncate().text_size(this.fs + 2).font_semibold().child(title))
-      .when(Boolean(tg?.change && isArchived(tg.change)), (el) => el.child(this.pill(t, "ARCHIVED", t.muted)))
+      .when(Boolean(stage), (el) => el.child(this.pill(t, stage.label.toUpperCase(), STAGE_COLORS[stage.id](t))))
       .when(Boolean(tg), (el) => el
         .child(this.button(t, "osv-comments", comments.length ? `Comments ${comments.length}` : "Comments",
           (_e, cx) => { this.showComments = !this.showComments; cx.notify(); },
@@ -354,7 +379,11 @@ export default class OpenSpecViewer extends View {
 
     const head = v_flex().px(18).pt(12).gap(6).border_b_1().border_color(t.border).bg(t.chrome)
       .child(top)
-      .child(div().text_size(this.fs - 2).text_color(t.dim).truncate().child(sub));
+      .child(h_flex().items_center().gap(8).text_size(this.fs - 2)
+        .child(div().flex_1().min_w(0).text_color(t.dim).truncate().child(sub))
+        .when(Boolean(live), (el) => el.child(h_flex().flex_shrink_0().items_center().gap(5).text_color(t.working)
+          .child(div().size(6).rounded(3).flex_none().bg(t.working).loop("opacity", { from: 0.25, to: 1, period: 1600 }))
+          .child(`${live?.agent} · ${live?.word}`))));
 
     if (d?.kind === "change") {
       const td = d.tasksDoc;
