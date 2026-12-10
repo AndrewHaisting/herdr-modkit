@@ -1,5 +1,12 @@
 {
   "tab-namer": {
+    "PreInvocation": [
+      {
+        "type": "command",
+        "command": "\"{pkg}/hooks/tab-namer.sh\" --agy",
+        "timeout": 10
+      }
+    ],
     "Stop": [
       {
         "type": "command",
