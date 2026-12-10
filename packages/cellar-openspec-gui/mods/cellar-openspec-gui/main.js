@@ -27,8 +27,14 @@ const tint = (c, a) => (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c) ? c +
 export default class OpenSpecViewer extends View {
   init(_p, cx) {
     const p = props() ?? {};
-    this.tabId = p?.tab ?? focused()?.tab ?? null;
-    this.target = this.savedTarget() ?? (p?.path ? { ...p } : null);
+    // As a layout panel ({panel: true}) there's one viewer for the window: it
+    // follows the focused tab's repo instead of staying with one tab.
+    this.follow = Boolean(p?.panel);
+    this.followKey = null;   // focused tab + cwd last seen, see followFocus()
+    this.followGen = 0;
+    this.repoRoot = null;    // repo the panel is showing
+    this.tabId = this.follow ? null : p?.tab ?? focused()?.tab ?? null;
+    this.target = this.follow ? null : this.savedTarget() ?? (p?.path ? { ...p } : null);
     this.data = null;        // what's shown, see load()
     this.error = null;
     this.view = null;        // selected tab: proposal | design | specs | tasks | other:<rel> | file
@@ -46,7 +52,8 @@ export default class OpenSpecViewer extends View {
     this.composer.on("submit", (_e, cx) => { this.addComment(); cx.notify(); });
 
     if (checking()) return;
-    this.open(this.target, cx, p?.path ? undefined : "keep");
+    if (this.follow) this.followFocus(cx);
+    else this.open(this.target, cx, p?.path ? undefined : "keep");
 
     // A Cmd-click in this tab while we're open: switch to that file.
     cx.spawn(async (cx) => {
@@ -54,7 +61,8 @@ export default class OpenSpecViewer extends View {
         const c = await nextCommand();
         if (c !== "open") continue;
         const r = shared(`${MOD}.request`);
-        if (!r || r.nonce === this.seenNonce || (this.tabId && r.tab !== this.tabId)) continue;
+        if (!r || r.nonce === this.seenNonce) continue;
+        if (this.follow ? r.to !== "panel" : r.to === "panel" || (this.tabId && r.tab !== this.tabId)) continue;
         this.seenNonce = r.nonce;
         this.open(r, cx);
         cx.notify();
@@ -73,14 +81,58 @@ export default class OpenSpecViewer extends View {
     try { return JSON.parse(localStorage.getItem("target") ?? "null"); } catch { return null; }
   }
 
+  /** The panel's last target per repo root. */
+  savedTargets() {
+    try {
+      const all = JSON.parse(localStorage.getItem("targets") ?? "{}");
+      return all && typeof all === "object" && !Array.isArray(all) ? all : {};
+    } catch { return {}; }
+  }
+
+  saveTarget() {
+    try {
+      if (!this.follow) { localStorage.setItem("target", JSON.stringify(this.target)); return; }
+      if (!this.repoRoot) return;
+      const all = this.savedTargets();
+      if (this.target) all[this.repoRoot] = this.target;
+      else delete all[this.repoRoot];
+      localStorage.setItem("targets", JSON.stringify(all));
+    } catch {}
+  }
+
+  /** Panel only: when the focused tab or its folder changes, find its repo.
+   *  A different repo shows what was last open there, else its picker. */
+  followFocus(cx) {
+    const f = focused();
+    if (!f?.tab) return;
+    const cwd = f.cwd ?? panes().find((p) => p.tab === f.tab && p.cwd)?.cwd ?? null;
+    const key = `${f.tab}\0${cwd ?? ""}`;
+    if (key === this.followKey) return;
+    this.followKey = key;
+    this.tabId = f.tab;
+    if (!cwd) return;
+    const gen = ++this.followGen;
+    cx.spawn(async (cx) => {
+      const r = await exec("git", ["rev-parse", "--show-toplevel"], { cwd }).catch(() => null);
+      if (gen !== this.followGen) return;
+      const root = r?.code === 0 ? r.stdout.trim() : cwd;
+      if (root === this.repoRoot) return;
+      this.repoRoot = root;
+      this.pickerRoot = root;
+      this.target = null; // don't carry the old repo's terminal or line over
+      this.open(this.savedTargets()[root] ?? null, cx);
+      cx.notify();
+    });
+  }
+
   /** Shows a target ({path, change, terminal, line}); null shows the picker. */
   open(target, cx, keepView) {
     const prev = this.target;
     this.watch?.cancel();
-    if (!target && prev) this.pickerRoot = openspecRootOf(prev.change ?? prev.path) ?? this.pickerRoot;
+    if (!target && prev && !this.follow) this.pickerRoot = openspecRootOf(prev.change ?? prev.path) ?? this.pickerRoot;
     this.target = target ? { ...prev, ...target, change: target.change ?? changeDirOf(target.path ?? "") } : null;
     if (this.target && prev && this.target.terminal == null) this.target.terminal = prev.terminal;
-    try { localStorage.setItem("target", JSON.stringify(this.target)); } catch {}
+    this.saveTarget();
     this.pending = null;
     this.capFilter = null;
     if (keepView !== "keep") this.view = null;
@@ -243,6 +295,7 @@ export default class OpenSpecViewer extends View {
     const t = theme();
     const fs = Number(settings().ui_font_size ?? 13);
     this.fs = fs;
+    if (this.follow && !checking()) this.followFocus(cx);
     const root = v_flex().id("osv").size_full().min_h(0).bg(t.surface).text_color(t.foreground).text_size(fs);
     if (!this.target) return root.child(this.header(t)).child(this.body(t, () => this.picker(t)));
     return root
