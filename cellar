@@ -12,11 +12,13 @@ APP="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 MODS="$APP/mods"
 STATE="$APP/.cellar"   # hidden, so Herdr doesn't reload on it
 SETTINGS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+AGY_HOOKS="${AGY_CONFIG_DIR:-$HOME/.gemini/config}/hooks.json"
 
 die() { echo "cellar: $*" >&2; exit 1; }
 
-# A package has a Herdr mod (mods/<id>/), Claude Code hooks (claude-hooks.json), or both.
-is_pkg() { [ -d "$1/mods" ] || [ -f "$1/claude-hooks.json" ]; }
+# A package has a Herdr mod (mods/<id>/), Claude Code hooks (claude-hooks.json),
+# Antigravity hooks (agy-hooks.json), or any combination of them.
+is_pkg() { [ -d "$1/mods" ] || [ -f "$1/claude-hooks.json" ] || [ -f "$1/agy-hooks.json" ]; }
 
 pkg_dir() {
   [ -n "$1" ] && is_pkg "$ROOT/packages/$1" || die "no package named '$1' (try ./cellar)"
@@ -93,6 +95,56 @@ hooks_remove() {
   echo "unhooked $SETTINGS"
 }
 
+# --- Antigravity hooks -------------------------------------------------------
+# agy-hooks.json is shaped like ~/.gemini/config/hooks.json (top-level keys are
+# hook names), with {pkg} standing for the package's folder. Installing merges
+# those named hooks into hooks.json; removing drops any named hook whose
+# command runs from packages/<name>/. Nothing else is touched.
+
+STRIP_AGY='def strip_agy($m):
+  with_entries(select((any(.value | .. | select(type == "object") | .command? // empty | select(type == "string"); contains($m))) | not));'
+
+agy_hooks_read() {
+  if [ -f "$AGY_HOOKS" ]; then
+    jq -e 'type == "object"' "$AGY_HOOKS" >/dev/null 2>&1 || die "$AGY_HOOKS isn't valid JSON; fix it first"
+    cat "$AGY_HOOKS"
+  else echo '{}'
+  fi
+}
+
+agy_hooks_write() {
+  mkdir -p "$(dirname "$AGY_HOOKS")"
+  tmp=$(mktemp)
+  cat >"$tmp"
+  jq -e 'type == "object"' "$tmp" >/dev/null || { rm -f "$tmp"; die "refusing to write broken hooks"; }
+  cat "$tmp" >"$AGY_HOOKS"
+  rm -f "$tmp"
+}
+
+agy_hooks_status() {
+  [ -f "$AGY_HOOKS" ] && jq -e --arg m "/packages/$(basename "$1")/" \
+    'any(.. | select(type == "object") | .command? // empty | select(type == "string"); contains($m))' \
+    "$AGY_HOOKS" >/dev/null 2>&1
+}
+
+agy_hooks_install() {
+  command -v jq >/dev/null || die "installing Antigravity hooks needs jq"
+  dir=$1; name=$(basename "$dir")
+  agy_hooks_read | jq --arg m "/packages/$name/" --arg pkg "$dir" \
+    --argjson add "$(cat "$dir/agy-hooks.json")" "$STRIP_AGY"'
+    strip_agy($m)
+    + ($add | walk(if type == "string" then split("{pkg}") | join($pkg) else . end))' | agy_hooks_write
+  echo "hooked  $AGY_HOOKS ($(jq -r 'keys | join(", ")' "$dir/agy-hooks.json"))"
+}
+
+agy_hooks_remove() {
+  command -v jq >/dev/null || die "removing Antigravity hooks needs jq"
+  dir=$1
+  agy_hooks_status "$dir" || return 0
+  agy_hooks_read | jq --arg m "/packages/$(basename "$dir")/" "$STRIP_AGY"'strip_agy($m)' | agy_hooks_write
+  echo "unhooked $AGY_HOOKS"
+}
+
 # --- Herdr keys --------------------------------------------------------------
 
 # Bind a package's keys.json into Herdr's keys.json. Bindings it replaces are
@@ -158,7 +210,7 @@ list() {
     st="-"
     if [ -d "$p/mods" ]; then
       for m in "$p"/mods/*/; do st=$(status "$m"); done
-    elif hooks_status "$p"; then st="hooked"
+    elif hooks_status "$p" || agy_hooks_status "$p"; then st="hooked"
     fi
     printf '%-24s %-10s %s\n' "$(basename "$p")" "$st" "$(blurb "$p")"
   done
@@ -185,6 +237,7 @@ install_pkg() {
     fi
     add_keys "$name" "$dir"
     if [ -f "$dir/claude-hooks.json" ]; then hooks_install "$dir"; fi
+    if [ -f "$dir/agy-hooks.json" ]; then agy_hooks_install "$dir"; fi
   done
 }
 
@@ -205,6 +258,7 @@ remove_pkg() {
     fi
     remove_keys "$name" "$dir"
     if [ -f "$dir/claude-hooks.json" ]; then hooks_remove "$dir"; fi
+    if [ -f "$dir/agy-hooks.json" ]; then agy_hooks_remove "$dir"; fi
   done
 }
 

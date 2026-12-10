@@ -1,0 +1,11 @@
+{
+  "tab-namer": {
+    "Stop": [
+      {
+        "type": "command",
+        "command": "\"{pkg}/hooks/tab-namer.sh\" --agy",
+        "timeout": 10
+      }
+    ]
+  }
+}
