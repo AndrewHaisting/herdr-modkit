@@ -3,10 +3,14 @@
 #   ./cellar                         list what's here
 #   ./cellar install <name>... [--copy]   link (or copy) mods into Herdr
 #   ./cellar remove <name>...        take them back out
+# A package's keys.json, if it has one, is merged into Herdr's on install
+# (any binding it replaces is saved) and taken back out on remove.
 set -e
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
-MODS="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods"
+APP="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
+MODS="$APP/mods"
+STATE="$APP/.cellar"   # hidden, so Herdr doesn't reload on it
 SETTINGS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
 
 die() { echo "cellar: $*" >&2; exit 1; }
@@ -89,6 +93,61 @@ hooks_remove() {
   echo "unhooked $SETTINGS"
 }
 
+# --- Herdr keys --------------------------------------------------------------
+
+# Bind a package's keys.json into Herdr's keys.json. Bindings it replaces are
+# saved in $STATE/<name>.keys.json (only the first time, so a reinstall keeps
+# the original) for remove_keys to put back.
+add_keys() {
+  name=$1; pkeys="$2/keys.json"; ukeys="$APP/keys.json"
+  [ -f "$pkeys" ] || return 0
+  command -v jq >/dev/null || die "$name binds keys, which needs jq (brew install jq)"
+  if [ ! -f "$ukeys" ]; then
+    echo "cellar: no $ukeys yet; open Herdr once, then install $name again to bind its keys" >&2
+    return 0
+  fi
+  saved="$STATE/$name.keys.json"
+  if [ ! -f "$saved" ]; then
+    mkdir -p "$STATE"
+    jq -n --slurpfile u "$ukeys" --slurpfile p "$pkeys" '
+      $p[0] | with_entries(.key as $s | .value |= with_entries(.key as $k | .value = $u[0][$s][$k]))
+    ' > "$saved"
+  fi
+  tmp=$(mktemp)
+  jq --slurpfile p "$pkeys" '
+    reduce ($p[0] | to_entries[]) as $s (.;
+      reduce ($s.value | to_entries[]) as $k (.; .[$s.key][$k.key] = $k.value))
+  ' "$ukeys" > "$tmp"
+  cat "$tmp" > "$ukeys"   # write through, in case keys.json is a symlink
+  rm -f "$tmp"
+  jq -r --slurpfile s "$saved" '
+    to_entries[] | .key as $sec | .value | to_entries[]
+    | "bound   \(.key) -> \(.value | tojson)"
+      + (($s[0][$sec][.key]) as $o | if $o == null then "" else " (was \($o | tojson))" end)
+  ' "$pkeys"
+}
+
+# Undo add_keys: each key still bound as the package left it goes back to its
+# saved binding, or is unbound. Keys you've rebound since are left alone.
+remove_keys() {
+  name=$1; pkeys="$2/keys.json"; ukeys="$APP/keys.json"; saved="$STATE/$name.keys.json"
+  [ -f "$pkeys" ] && [ -f "$ukeys" ] || return 0
+  command -v jq >/dev/null || die "$name bound keys, and unbinding them needs jq (brew install jq)"
+  [ -f "$saved" ] || saved=/dev/null
+  tmp=$(mktemp)
+  jq --slurpfile p "$pkeys" --slurpfile s "$saved" '
+    reduce ($p[0] | to_entries[]) as $sec (.;
+      reduce ($sec.value | to_entries[]) as $k (.;
+        if .[$sec.key][$k.key] == $k.value then
+          ($s[0][$sec.key][$k.key]) as $old
+          | if $old == null then del(.[$sec.key][$k.key]) else .[$sec.key][$k.key] = $old end
+        else . end))
+  ' "$ukeys" > "$tmp"
+  cat "$tmp" > "$ukeys"
+  rm -f "$tmp" "$STATE/$name.keys.json"
+  echo "unbound $name's keys"
+}
+
 # -----------------------------------------------------------------------------
 
 list() {
@@ -124,6 +183,7 @@ install_pkg() {
         if command -v herdr-app >/dev/null; then herdr-app check "$dest" || true; fi
       done
     fi
+    add_keys "$name" "$dir"
     if [ -f "$dir/claude-hooks.json" ]; then hooks_install "$dir"; fi
   done
 }
@@ -143,6 +203,7 @@ remove_pkg() {
         fi
       done
     fi
+    remove_keys "$name" "$dir"
     if [ -f "$dir/claude-hooks.json" ]; then hooks_remove "$dir"; fi
   done
 }
@@ -161,6 +222,6 @@ case $cmd in
   remove|rm)
     [ $# -gt 0 ] || die "remove what?"
     remove_pkg "$@" ;;
-  -h|--help|help) sed -n '2,5s/^# \{0,1\}//p' "$0" ;;
+  -h|--help|help) sed -n '2,7s/^# \{0,1\}//p' "$0" ;;
   *) die "unknown command '$cmd' (list, install, remove)" ;;
 esac
