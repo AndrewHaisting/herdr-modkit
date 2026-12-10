@@ -9,9 +9,9 @@
 
 ## 2. Viewer header
 
-- [ ] 2.1 In `main.js`, compute `diskStage` from the data `load()` already has and replace the `ARCHIVED` pill with a stage pill in the colours from design.md. Show it only for changes ("Only changes have a stage"). Run `herdr-app check ~/.config/herdr-app/mods/cellar-openspec-gui` and verify no errors. In Herdr, open this change and verify the pill reads DRAFTING or READY as its files warrant.
-- [ ] 2.2 Show the live stage in the subtitle row: read `labels` for `agentTerminal()` from `terminals()`, pass them to `liveStage`, and render "<agent name> · <word>" with the `working` colour. Verify with `herdr-app check`. Then, in Herdr, run `hc label <agent-terminal> openspec.stage=apply` and `openspec.stage=` by hand and verify the text appears and disappears without reopening the viewer. Also try `openspec.change=some-other-change` and verify it hides.
-- [ ] 2.3 Tick a box in `tasks.md` from outside the viewer and verify the pill moves from READY to APPLYING ("Stage follows edits"). Open a main spec file and verify no pill is shown.
+- [x] 2.1 In `main.js`, compute `diskStage` from the data `load()` already has and replace the `ARCHIVED` pill with a stage pill in the colours from design.md. Show it only for changes ("Only changes have a stage"). Run `herdr-app check ~/.config/herdr-app/mods/cellar-openspec-gui` and verify no errors. In Herdr, open this change and verify the pill reads DRAFTING or READY as its files warrant.
+- [x] 2.2 Show the live stage in the subtitle row: read `labels` for `agentTerminal()` from `terminals()`, pass them to `liveStage`, and render "<agent name> · <word>" with the `working` colour. Verify with `herdr-app check`. Then, in Herdr, run `hc label <agent-terminal> openspec.stage=apply` and `openspec.stage=` by hand and verify the text appears and disappears without reopening the viewer. Also try `openspec.change=some-other-change` and verify it hides.
+- [x] 2.3 Tick a box in `tasks.md` from outside the viewer and verify the pill moves from READY to APPLYING ("Stage follows edits"). Open a main spec file and verify no pill is shown.
 - [x] 2.4 Update README's feature list and RECIPE.md's description of the header to cover the stage pill and live stage. Verify RECIPE.md still describes the header as the code now builds it.
 
 ## 3. Claude Code hook
@@ -23,7 +23,7 @@
 
 ## 4. End to end
 
-- [ ] 4.1 With the hook configured, open a change in the viewer beside Claude Code and run `/opsx:apply <change>`. Verify the header shows "<agent> · applying" while the turn runs, the pill tracks ticked tasks, and the live text disappears when the turn ends.
+- [x] 4.1 With the hook configured, open a change in the viewer beside Claude Code and run `/opsx:apply <change>`. Verify the header shows "<agent> · applying" while the turn runs, the pill tracks ticked tasks, and the live text disappears when the turn ends.
 
 ## Workflow follow-up
 
