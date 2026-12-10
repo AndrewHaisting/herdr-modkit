@@ -8,7 +8,7 @@ import { isArchived, changeName } from "./parse.js";
 /**
  * The stage a change's files put it at: Archived when it's in the archive;
  * otherwise Drafting until it has a proposal, a delta spec and tasks; then
- * Ready (no task done), Applying (some done) or Implemented (all done).
+ * Ready to apply (no task done), Applying (some done) or Applied (all done).
  * `classified` comes from classifyChange, `tasksDoc` from parseTasks (or null).
  * Returns { id, label, done, total }.
  */
@@ -18,9 +18,9 @@ export function diskStage(changeDir, classified, tasksDoc) {
   const at = (id, label) => ({ id, label, done, total });
   if (isArchived(changeDir)) return at("archived", "Archived");
   if (!classified?.proposal || !classified.specs?.length || !classified.tasks) return at("drafting", "Drafting");
-  if (!total || !done) return at("ready", "Ready");
+  if (!total || !done) return at("ready", "Ready to apply");
   if (done < total) return at("applying", "Applying");
-  return at("implemented", "Implemented");
+  return at("applied", "Applied");
 }
 
 // ---- live stage: workflows and labels ---------------------------------------

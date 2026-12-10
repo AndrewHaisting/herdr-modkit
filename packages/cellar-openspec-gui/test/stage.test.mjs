@@ -25,10 +25,10 @@ assert.equal(change(ARCHIVED, { proposal: false }).label, "Archived");
 assert.equal(change(ACTIVE, { spec: false }).id, "drafting");
 assert.equal(change(ACTIVE, { proposal: false }).id, "drafting");
 assert.equal(change(ACTIVE, { tasksText: null }).id, "drafting");
-// Ready, partway, done.
-assert.deepEqual(change(ACTIVE), { id: "ready", label: "Ready", done: 0, total: 5 });
+// Ready to apply, partway, done.
+assert.deepEqual(change(ACTIVE), { id: "ready", label: "Ready to apply", done: 0, total: 5 });
 assert.deepEqual(change(ACTIVE, { tasksText: tasks(2, 5) }), { id: "applying", label: "Applying", done: 2, total: 5 });
-assert.equal(change(ACTIVE, { tasksText: tasks(5, 5) }).id, "implemented");
+assert.deepEqual(change(ACTIVE, { tasksText: tasks(5, 5) }), { id: "applied", label: "Applied", done: 5, total: 5 });
 // Task list without items.
 assert.equal(change(ACTIVE, { tasksText: "# Tasks\n\nNothing yet." }).id, "ready");
 

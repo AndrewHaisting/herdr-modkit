@@ -7,7 +7,7 @@ Shows where an OpenSpec change stands, and whether the agent beside it is runnin
 ## Requirements
 
 ### Requirement: Stage from files
-When the viewer shows a change, it SHALL show one stage worked out from the change's files: Archived when the change is archived; otherwise Drafting when proposal, any delta spec, or tasks is missing; otherwise Ready when no task is done, Applying when some are, and Implemented when all are.
+When the viewer shows a change, it SHALL show one stage worked out from the change's files: Archived when the change is archived; otherwise Drafting when proposal, any delta spec, or tasks is missing; otherwise Ready to apply when no task is done, Applying when some are, and Applied when all are.
 
 #### Scenario: Archived change
 - **WHEN** the change folder is inside `openspec/changes/archive/`
@@ -17,9 +17,9 @@ When the viewer shows a change, it SHALL show one stage worked out from the chan
 - **WHEN** an active change has `proposal.md` and `tasks.md` but no delta spec
 - **THEN** the stage is Drafting
 
-#### Scenario: Ready to implement
+#### Scenario: Ready to apply
 - **WHEN** an active change has a proposal, a delta spec and a task list with 5 items, none done
-- **THEN** the stage is Ready
+- **THEN** the stage is Ready to apply
 
 #### Scenario: Partway through
 - **WHEN** the same change has 2 of 5 items done
@@ -27,17 +27,17 @@ When the viewer shows a change, it SHALL show one stage worked out from the chan
 
 #### Scenario: All tasks done
 - **WHEN** all 5 items are done and the change is not archived
-- **THEN** the stage is Implemented
+- **THEN** the stage is Applied
 
 #### Scenario: Task list without items
 - **WHEN** an active change has a proposal, a delta spec and a `tasks.md` with no checkbox items
-- **THEN** the stage is Ready
+- **THEN** the stage is Ready to apply
 
 ### Requirement: Stage follows edits
 The stage from files SHALL update when the change's files change on disk, without the viewer being reopened.
 
 #### Scenario: Agent ticks a task
-- **WHEN** the viewer shows a change at stage Ready and a task in `tasks.md` is ticked on disk
+- **WHEN** the viewer shows a change at stage Ready to apply and a task in `tasks.md` is ticked on disk
 - **THEN** the shown stage becomes Applying with the new count
 
 #### Scenario: Change is archived
@@ -45,15 +45,19 @@ The stage from files SHALL update when the change's files change on disk, withou
 - **THEN** the stage shown for the archived change is Archived
 
 ### Requirement: Only changes have a stage
-The viewer SHALL show a stage only for a change: in the header when it is showing a change, and on each active change's row in the project navigator. A single Markdown file or spec outside a change SHALL show no stage.
+The viewer SHALL show a stage only for a change: in the header when it is showing a change, and on each active change's row in the project navigator. A single Markdown file or spec outside a change SHALL show no stage. A change at stage Drafting SHALL show no stage pill in either place, since every new change starts there.
 
 #### Scenario: Main spec file
 - **WHEN** the viewer shows `openspec/specs/user-auth/spec.md`
 - **THEN** no stage is shown
 
 #### Scenario: Navigator rows
-- **WHEN** the navigator lists an active change at stage Ready and a spec
-- **THEN** the change's row shows a `READY` pill and the spec's row shows no stage
+- **WHEN** the navigator lists an active change at stage Ready to apply and a spec
+- **THEN** the change's row shows a `READY TO APPLY` pill and the spec's row shows no stage
+
+#### Scenario: Drafting change
+- **WHEN** the viewer shows an active change that has no `tasks.md` yet
+- **THEN** its header and its navigator row show no stage pill
 
 ### Requirement: Live stage of the tab's agent
 When the agent terminal in the viewer's tab has an `openspec.stage` label with a known value, the viewer SHALL show the agent's name and that stage as in progress, such as "Claude · applying". Known values are `explore`, `propose`, `apply`, `archive`, `sync`, `update` and `verify`.
