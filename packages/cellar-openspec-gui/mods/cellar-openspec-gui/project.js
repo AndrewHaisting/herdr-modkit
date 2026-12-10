@@ -117,21 +117,15 @@ export function statusPaths(porcelain) {
   });
 }
 
-/** Change folders under `root` with paths this worktree touched:
- *  Map(changeDir → ["uncommitted", "on branch"]), in that order. Both lists
- *  are repo-relative paths. */
-export function touchedChanges(root, { uncommitted = [], onBranch = [] }) {
-  const out = new Map();
-  const mark = (rel, why) => {
+/** Change folders under `root` holding any of `paths` (repo-relative): the
+ *  changes whose files differ from the base in this checkout, given the paths
+ *  from `git status` and from `git diff <base>...HEAD`. */
+export function changedHere(root, paths = []) {
+  const out = new Set();
+  for (const rel of paths) {
     const dir = changeDirOf(`${root}/${rel}`);
-    if (!dir) return;
-    if (!out.has(dir)) out.set(dir, []);
-    const w = out.get(dir);
-    if (!w.includes(why)) w.push(why);
-  };
-  for (const p of uncommitted) mark(p, "uncommitted");
-  for (const p of onBranch) mark(p, "on branch");
-  for (const w of out.values()) w.sort((a, b) => (a === "uncommitted" ? -1 : 0) - (b === "uncommitted" ? -1 : 0));
+    if (dir) out.add(dir);
+  }
   return out;
 }
 

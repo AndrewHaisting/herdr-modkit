@@ -12,11 +12,11 @@ import {
   classifyChange, looksLikeSpec, parseSpec, opCounts, parseTasks, toggleTaskLine,
   anchorComment, reviewMessage, relToRepo,
 } from "./parse.js";
-import { diskStage, liveStage, CHANGE_LABEL } from "./stage.js";
+import { diskStage, rowWord } from "./stage.js";
 import {
   focusLocation, matchesProject, targetInRoot,
   parseWorktrees, isLinkedWorktree, baseLabel, branchLine, keepOpenspecDirs,
-  statusPaths, touchedChanges, requirementCount, archiveDate, orderChanges,
+  statusPaths, changedHere, requirementCount, archiveDate, orderChanges,
 } from "./project.js";
 
 const MOD = "cellar-openspec-gui";
@@ -41,8 +41,6 @@ const tint = (c, a) => (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c) ? c +
 const inside = (p, dir) => p === dir || p.startsWith(dir + "/");
 const lines = (s) => String(s ?? "").split("\n").filter(Boolean);
 
-// In-progress badge colours, by badge word; an agent's badge uses `working`.
-const BADGE_COLORS = { uncommitted: (t) => t.ansi3, "on branch": (t) => t.ansi4 };
 
 export default class OpenSpecViewer extends View {
   init(_p, cx) {
@@ -338,19 +336,17 @@ export default class OpenSpecViewer extends View {
     const f = await exec("find", [root, "-maxdepth", depth, "-type", "d", "-name", "openspec", "-not", "-path", "*/node_modules/*"]).catch(() => null);
     const osRoots = keepOpenspecDirs(root, lines(f?.stdout), worktrees.map((w) => w.path));
 
-    const uncommitted = [];
-    const onBranch = [];
+    const differ = []; // paths differing from the base: uncommitted, or committed on this branch
     if (inGit) {
       for (const os of osRoots) {
         const [st, diff] = await Promise.all([
           this.git(root, ["status", "--porcelain", "-uall", "--", os]),
           this.git(root, ["diff", "--name-only", `${base}...HEAD`, "--", os]),
         ]);
-        uncommitted.push(...statusPaths(st.out));
-        onBranch.push(...lines(diff.out));
+        differ.push(...statusPaths(st.out), ...lines(diff.out));
       }
     }
-    const touched = touchedChanges(root, { uncommitted, onBranch });
+    const changed = changedHere(root, differ);
 
     const active = [];
     const archived = [];
@@ -365,7 +361,7 @@ export default class OpenSpecViewer extends View {
         for (const path of lines(r?.stdout).sort()) files.push({ path, text: (await readTextFile(path)) ?? "" });
         const c = classifyChange(dir, files);
         const stage = diskStage(dir, c, c.tasks ? parseTasks(c.tasks.text) : null);
-        active.push({ dir, name: changeName(dir), stage, why: touched.get(dir) ?? [] });
+        active.push({ dir, name: changeName(dir), stage, changed: changed.has(dir) });
       }
       const s = await exec("find", [`${os}/specs`, "-mindepth", "2", "-maxdepth", "2", "-name", "spec.md"]).catch(() => null);
       for (const path of lines(s?.stdout).sort()) {
@@ -376,26 +372,9 @@ export default class OpenSpecViewer extends View {
     archived.sort((a, b) => b.dir.split("/").pop().localeCompare(a.dir.split("/").pop()));
 
     const fingerprint = JSON.stringify([branch, base, linked, osRoots,
-      active.map((c) => [c.dir, c.stage.id, c.stage.done, c.stage.total, c.why]),
+      active.map((c) => [c.dir, c.stage.id, c.stage.done, c.stage.total, c.changed]),
       archived.map((c) => c.dir), specs.map((x) => [x.path, x.reqs])]);
     return { root, start, folder: basename(root), branch, base, linked, osRoots, active, archived, specs, fingerprint };
-  }
-
-  /** At render time, since labels change without file events: change name →
-   *  "Claude: applying", for terminals in this repo naming a change. */
-  agentBadges() {
-    const out = new Map();
-    const root = this.project?.root;
-    if (!root) return out;
-    for (const term of terminals()) {
-      if (!term.cwd || !inside(term.cwd, root)) continue;
-      const want = term.labels?.[CHANGE_LABEL];
-      const live = want ? liveStage(term.labels, want) : null;
-      if (!live || out.has(want)) continue;
-      const name = agents().find((a) => a.address === term.address)?.program?.name ?? "Agent";
-      out.set(want, `${name.split(/\s+/)[0]}: ${live.word}`);
-    }
-    return out;
   }
 
   // ---- comments -----------------------------------------------------------
@@ -434,18 +413,6 @@ export default class OpenSpecViewer extends View {
     if (want && live.has(want)) return want;
     const a = agents().find((a) => a.tab === this.tabId) ?? null;
     return a?.address ?? null;
-  }
-
-  /** The OpenSpec workflow the review agent is running on this change, from
-   *  its terminal's labels: { agent, stage, word }, or null. */
-  liveAgentStage() {
-    const term = this.agentTerminal();
-    if (!term) return null;
-    const live = liveStage(terminals().find((x) => x.address === term)?.labels, this.target?.change);
-    if (!live) return null;
-    // "Claude Code" → "Claude": the subtitle row is short.
-    const name = agents().find((a) => a.address === term)?.program?.name ?? "Agent";
-    return { ...live, agent: name.split(/\s+/)[0] };
   }
 
   async sendComments(cx) {
@@ -543,7 +510,6 @@ export default class OpenSpecViewer extends View {
     const kind = looksLikeSpec(d?.file?.text ?? "") ? "SPEC" : "MARKDOWN";
     const isChange = Boolean(tg.change && d?.kind === "change");
     const stage = isChange ? diskStage(tg.change, d, d.tasksDoc) : null;
-    const live = isChange ? this.liveAgentStage() : null;
 
     // A change's stage pill stands in for the kind pill: it already says
     // OpenSpec, and narrow panes have no room for both beside the title.
@@ -558,10 +524,7 @@ export default class OpenSpecViewer extends View {
     const head = v_flex().px(18).pt(12).gap(6).border_b_1().border_color(t.border).bg(t.chrome)
       .child(top)
       .child(h_flex().items_center().gap(8).text_size(this.fs - 2)
-        .child(div().flex_1().min_w(0).text_color(t.dim).truncate().child(sub))
-        .when(Boolean(live), (el) => el.child(h_flex().flex_shrink_0().items_center().gap(5).text_color(t.working)
-          .child(div().size(6).rounded(3).flex_none().bg(t.working).loop("opacity", { from: 0.25, to: 1, period: 1600 }))
-          .child(`${live?.agent} · ${live?.word}`))));
+        .child(div().flex_1().min_w(0).text_color(t.dim).truncate().child(sub)));
 
     if (d?.kind === "change") {
       const td = d.tasksDoc;
@@ -831,18 +794,13 @@ export default class OpenSpecViewer extends View {
     }
 
     const out = [];
-    const agentsBy = this.agentBadges();
-    const badgesOf = (c) => [...c.why, ...(agentsBy.has(c.name) ? [agentsBy.get(c.name)] : [])];
-    const changes = orderChanges(p.active, (c) => badgesOf(c).length > 0);
+    const changes = orderChanges(p.active, (c) => c.changed);
     if (changes.length) {
       out.push(v_flex().gap(2).p(8).rounded(10).border_1().border_color(t.accent).bg(t.raised)
         .child(h_flex().items_center().gap(6).px(4).pb(2)
           .child(div().text_size(this.fs - 1.5).font_bold().child("CHANGES"))
           .child(div().text_size(this.fs - 1.5).font_bold().text_color(t.accent).child(String(changes.length))))
-        .children(changes.map((c) => this.navRow(t, `osv-c-${c.dir}`, c.name, () => this.changeTarget(c.dir), [
-          ...badgesOf(c).map((b) => this.pill(t, b, BADGE_COLORS[b]?.(t) ?? t.working)),
-          this.stagePill(t, c.stage),
-        ].filter(Boolean)))));
+        .children(changes.map((c) => this.changeRow(t, c))));
     } else {
       out.push(this.navLabel(t, "CHANGES", 0));
       out.push(div().px(10).text_color(t.dim).child("No active changes."));
@@ -871,6 +829,31 @@ export default class OpenSpecViewer extends View {
   }
 
   changeTarget(dir) { return { path: dir, change: dir, line: undefined }; }
+
+  /** An active change: the changed-here dot, the name, then the stage word. */
+  changeRow(t, c) {
+    const s = c.stage;
+    const color = s.id === "applied" ? t.ansi2 : s.id === "drafting" ? t.dim : t.muted;
+    const dot = div().w(10).flex_shrink_0().text_size(this.fs - 3).text_color(t.ansi2)
+      .when(c.changed, (el) => el.tooltip(`Changed here, compared to ${this.project.base}`))
+      .child(c.changed ? "●" : "");
+    const word = h_flex().flex_shrink_0().items_center().gap(6)
+      .when(s.id === "applying", (el) => el.child(this.miniBar(t, s.done, s.total)))
+      .child(div().text_size(this.fs - 2).text_color(color).child(rowWord(s) ?? ""));
+    return h_flex().id(`osv-c-${c.dir}`).items_center().gap(8).px(10).py(6).rounded(7).cursor_pointer()
+      .hover((st) => st.bg(t.hover))
+      .on_click((_e, cx) => { this.open(this.changeTarget(c.dir), cx); cx.notify(); })
+      .child(dot)
+      .child(div().flex_1().min_w(0).truncate().font_medium().child(c.name))
+      .child(word);
+  }
+
+  /** The 36px bar beside an Applying row's count. */
+  miniBar(t, done, total) {
+    const pct = total ? Math.round((done / total) * 100) : 0;
+    return div().w(36).h(4).rounded_full().bg(t.surface).overflow_hidden().flex_shrink_0()
+      .child(div().h_full().w(`${pct}%`).rounded_full().bg(t.accent));
+  }
 
   navLabel(t, text, count) {
     return h_flex().items_center().gap(6).pt(10).px(4)
