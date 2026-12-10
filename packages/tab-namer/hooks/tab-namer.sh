@@ -1,9 +1,11 @@
 #!/bin/bash
-# Claude Code Stop hook: keep the Herdr tab holding this session named after
-# what the session is actually doing. Every few prompts it asks Haiku for a
-# short name and runs `herdr-app do tab.rename`.
+# Claude Code & Antigravity Stop hook: keep the Herdr tab holding this session
+# named after what the session is actually doing. Every few prompts it asks a
+# fast model (Haiku for Claude Code, Gemini 4 Hydrogen Low for Antigravity) for
+# a short name and runs `herdr-app do tab.rename`.
 #
-# - Only inside Herdr (HC_TERMINAL_ID set), and only with jq and claude on PATH.
+# - Only inside Herdr (HC_TERMINAL_ID set), and only with jq and the agent CLI
+#   (`claude` or `agy`) on PATH.
 # - Only touches a tab that is unnamed (Herdr shows its number) or that this
 #   hook named last. Rename a tab yourself and the hook leaves it alone.
 # - Renames after prompts 1, 2, 4, then every 4th (8, 12, ...).
@@ -11,35 +13,77 @@
 #
 # Naming rules: the RULES below, or your own in
 # ${XDG_CONFIG_HOME:-~/.config}/herdr-tab-namer/rules.txt
+# Antigravity model override: HERDR_TAB_NAMER_AGY_MODEL (default: gemini-4-hydrogen-low)
 # State and debug log: ${XDG_STATE_HOME:-~/.local/state}/herdr-tab-namer/
 
-[ -n "$HERDR_TAB_NAMER" ] && exit 0          # our own `claude -p` call
-[ -n "$HC_TERMINAL_ID" ] || exit 0
-for bin in herdr-app jq claude; do command -v "$bin" >/dev/null || exit 0; done
+MODE=""
+if [ "${1:-}" = "--agy" ]; then MODE="agy"; fi
+
+done_exit() {
+  [ "$MODE" = "agy" ] && printf '{}\n'
+  exit 0
+}
+
+[ -n "$HERDR_TAB_NAMER" ] && done_exit       # our own `claude -p` / `agy -p` call
+[ -n "$HC_TERMINAL_ID" ] || done_exit
+for bin in herdr-app jq; do command -v "$bin" >/dev/null || done_exit; done
 
 STATE="${XDG_STATE_HOME:-$HOME/.local/state}/herdr-tab-namer"
 RULES_FILE="${XDG_CONFIG_HOME:-$HOME/.config}/herdr-tab-namer/rules.txt"
 mkdir -p "$STATE"
 input=$(cat)
 
+if [ -z "$MODE" ]; then
+  if jq -e '.conversationId and (.session_id | not)' <<<"$input" >/dev/null 2>&1; then
+    MODE="agy"
+  else
+    MODE="claude"
+  fi
+fi
+
+if [ "$MODE" = "agy" ]; then
+  command -v agy >/dev/null || done_exit
+else
+  command -v claude >/dev/null || done_exit
+fi
+
 RULES='Name this coding session for a terminal tab. Rules:
 - 2 to 4 words, under 26 characters, sentence case, no quotes or punctuation at the end.
 - Say what is being done to what ("Fix login redirect", "YNAB budget import").
 - Name the current focus. If the work has moved on from the first request, name where it is now.
-- Never include the repo or project name, the word "Claude", or filler like "session", "help with", "working on".
+- Never include the repo or project name, the agent name ("Claude", "Antigravity"), or filler like "session", "help with", "working on".
 Reply with the name only.'
 [ -s "$RULES_FILE" ] && RULES=$(cat "$RULES_FILE")
 
 run() {
-  session=$(jq -r '.session_id // empty' <<<"$input")
-  transcript=$(jq -r '.transcript_path // empty' <<<"$input")
+  if [ "$MODE" = "agy" ]; then
+    session=$(jq -r '.conversationId // empty' <<<"$input")
+    transcript=$(jq -r '.transcriptPath // empty' <<<"$input")
+  else
+    session=$(jq -r '.session_id // empty' <<<"$input")
+    transcript=$(jq -r '.transcript_path // empty' <<<"$input")
+  fi
   [ -n "$session" ] && [ -f "$transcript" ] || return
-  prompts=$(jq -r '
-    select(.type == "user" and (.isMeta | not))
-    | .message.content | select(type == "string")
-    | gsub("(?s)<system-reminder>.*?</system-reminder>"; "")
-    | select(test("^\\s*<(command-|local-command)") | not)
-    | gsub("\\s+"; " ") | .[0:400]' "$transcript" 2>/dev/null)
+
+  if [ "$MODE" = "agy" ]; then
+    prompts=$(jq -r '
+      select(.type == "USER_INPUT" and (.source == "USER_EXPLICIT" or (.source | not)))
+      | .content | select(type == "string")
+      | if test("<USER_REQUEST>") then
+          capture("(?s)<USER_REQUEST>(?<r>.*?)</USER_REQUEST>").r
+        else . end
+      | gsub("(?s)<(ADDITIONAL_METADATA|USER_SETTINGS_CHANGE|system-reminder)>.*?</(ADDITIONAL_METADATA|USER_SETTINGS_CHANGE|system-reminder)>"; "")
+      | gsub("^\\s+|\\s+$"; "")
+      | select(length > 0)
+      | gsub("\\s+"; " ") | .[0:400]' "$transcript" 2>/dev/null)
+  else
+    prompts=$(jq -r '
+      select(.type == "user" and (.isMeta | not))
+      | .message.content | select(type == "string")
+      | gsub("(?s)<system-reminder>.*?</system-reminder>"; "")
+      | select(test("^\\s*<(command-|local-command)") | not)
+      | gsub("\\s+"; " ") | .[0:400]' "$transcript" 2>/dev/null)
+  fi
   count=$(grep -c . <<<"$prompts")
   [ "$count" -gt 0 ] || return
   sf="$STATE/$session.json"
@@ -59,12 +103,24 @@ run() {
   fi
   first=$(head -1 <<<"$prompts")
   recent=$(tail -4 <<<"$prompts")
-  reply=$(jq -r 'select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text' \
-    "$transcript" 2>/dev/null | tail -c 1200)
-  name=$(printf '%s\n\nFirst request:\n%s\n\nRecent requests:\n%s\n\nLatest reply (end):\n%s\n\nCurrent name: %s\n' \
-      "$RULES" "$first" "$recent" "$reply" "${last_name:-none}" |
-    HERDR_TAB_NAMER=1 HC_TERMINAL_ID= claude -p --model haiku --no-session-persistence 2>>"$STATE/log" |
-    head -1 | sed -E 's/^["“'\'']+|["”'\''.]+$//g' | cut -c1-40)
+  if [ "$MODE" = "agy" ]; then
+    reply=$(jq -r 'select(.type == "PLANNER_RESPONSE") | .content | select(type == "string" and length > 0)' \
+      "$transcript" 2>/dev/null | tail -c 1200)
+  else
+    reply=$(jq -r 'select(.type == "assistant") | .message.content[]? | select(.type == "text") | .text' \
+      "$transcript" 2>/dev/null | tail -c 1200)
+  fi
+  prompt=$(printf '%s\n\nFirst request:\n%s\n\nRecent requests:\n%s\n\nLatest reply (end):\n%s\n\nCurrent name: %s\n' \
+    "$RULES" "$first" "$recent" "$reply" "${last_name:-none}")
+  if [ "$MODE" = "agy" ]; then
+    agy_model="${HERDR_TAB_NAMER_AGY_MODEL:-gemini-4-hydrogen-low}"
+    raw=$(HERDR_TAB_NAMER=1 HC_TERMINAL_ID= agy --model "$agy_model" --disable-slash-commands --output-format text -p "$prompt" 2>>"$STATE/log")
+  else
+    raw=$(printf '%s' "$prompt" |
+      HERDR_TAB_NAMER=1 HC_TERMINAL_ID= claude -p --model haiku --no-session-persistence 2>>"$STATE/log")
+  fi
+  name=$(printf '%s\n' "$raw" | tr -d '\r' | awk 'NF {print; exit}' |
+    sed -E 's/^["“'\'']+|["”'\''.]+$//g' | cut -c1-40)
   [ -n "$name" ] || return
   if [ "$name" != "$tab_name" ]; then
     herdr-app do tab.rename "$(jq -nc --arg id "$tab_id" --arg n "$name" '{id:$id, name:$n}')" \
@@ -74,7 +130,7 @@ run() {
   jq -n --argjson c "$count" --arg n "$name" '{count:$c, name:$n}' >"$sf"
 }
 
-if [ -n "$TAB_NAMER_FOREGROUND" ]; then run; exit 0; fi   # for tests
+if [ -n "$TAB_NAMER_FOREGROUND" ]; then run; done_exit; fi   # for tests
 ( run ) </dev/null >/dev/null 2>>"$STATE/log" &
 disown
-exit 0
+done_exit

@@ -29,6 +29,18 @@ cat >"$T/bin/claude" <<EOF
 #!/bin/bash
 cat >"$T/prompt.txt"; echo '"Fix login redirect."'
 EOF
+# Fake agy: saves args and the -p prompt, prints a fixed name.
+cat >"$T/bin/agy" <<EOF
+#!/bin/bash
+printf '%s\n' "\$@" >"$T/agy-args.txt"
+while [ \$# -gt 0 ]; do
+  case "\$1" in
+    -p) printf '%s' "\$2" >"$T/agy-prompt.txt"; shift 2 ;;
+    *) shift ;;
+  esac
+done
+echo '"Update tab title."'
+EOF
 chmod +x "$T/bin/"*
 
 transcript() {   # transcript <n prompts>
@@ -70,14 +82,76 @@ check "does nothing outside Herdr" '! [ -s "$T/do.log" ]'
 mkdir -p "$T/home/.config/herdr-tab-namer"; echo "MY RULES" >"$T/home/.config/herdr-tab-namer/rules.txt"
 hook
 check "uses rules.txt when present" 'grep -q "MY RULES" "$T/prompt.txt" && ! grep -q "Name this coding session" "$T/prompt.txt"'
+rm -rf "$T/home/.config/herdr-tab-namer"
+
+# --- Antigravity hook --------------------------------------------------------
+agy_transcript() {   # agy_transcript <n prompts>
+  : >"$T/agy.jsonl"
+  for i in $(seq "$1"); do
+    jq -nc --arg c "<USER_REQUEST>
+agy prompt $i
+</USER_REQUEST>
+<ADDITIONAL_METADATA>
+local time
+</ADDITIONAL_METADATA>" '{type:"USER_INPUT", source:"USER_EXPLICIT", content:$c}' >>"$T/agy.jsonl"
+    jq -nc '{type:"USER_INPUT", source:"SYSTEM", content:"ignored system prompt"}' >>"$T/agy.jsonl"
+    jq -nc '{type:"PLANNER_RESPONSE", tool_calls:[{name:"read_file"}]}' >>"$T/agy.jsonl"
+    jq -nc --arg r "agy reply $i" '{type:"PLANNER_RESPONSE", content:$r}' >>"$T/agy.jsonl"
+  done
+}
+agy_hook() {
+  : >"$T/do.log"
+  jq -nc --arg p "$T/agy.jsonl" '{conversationId:"c1", transcriptPath:$p, hookEventName:"Stop"}' |
+    env PATH="$T/bin:$PATH" HOME="$T/home" XDG_STATE_HOME= XDG_CONFIG_HOME= \
+      HC_TERMINAL_ID="${TERM_ID-t1}" HERDR_TAB_NAMER_AGY_MODEL="${AGY_MODEL-}" \
+      TAB_NAMER_FOREGROUND=1 bash "$HOOK" "$@"
+}
+agy_renamed() { grep -q 'tab.rename {"id":"tb1","name":"Update tab title"}' "$T/do.log"; }
+
+rm -rf "$T/home/.local"
+echo 1 >"$T/tab_name"; agy_transcript 1
+out=$(agy_hook --agy)
+check "agy: renames an unnamed tab after prompt 1" agy_renamed
+check "agy: prints valid JSON {} on stdout" '[ "$out" = "{}" ]'
+check "agy: unwraps USER_REQUEST and strips metadata" \
+  'grep -q "agy prompt 1" "$T/agy-prompt.txt" && ! grep -q "ADDITIONAL_METADATA" "$T/agy-prompt.txt" && ! grep -q "ignored system prompt" "$T/agy-prompt.txt"'
+check "agy: includes PLANNER_RESPONSE content in prompt" 'grep -q "agy reply 1" "$T/agy-prompt.txt"'
+check "agy: uses default gemini-4-hydrogen-low model" 'grep -qx "gemini-4-hydrogen-low" "$T/agy-args.txt"'
+
+echo "Update tab title" >"$T/tab_name"; agy_transcript 3
+agy_hook --agy >/dev/null
+check "agy: skips prompt 3" '! [ -s "$T/do.log" ]'
+
+echo "Old agy name" >"$T/tab_name"
+jq -n '{count:3, name:"Old agy name"}' >"$T/home/.local/state/herdr-tab-namer/c1.json"
+agy_transcript 4
+AGY_MODEL=custom-fast-model agy_hook --agy >/dev/null
+check "agy: renames a tab it named itself at prompt 4" agy_renamed
+check "agy: respects HERDR_TAB_NAMER_AGY_MODEL" 'grep -qx "custom-fast-model" "$T/agy-args.txt"'
+
+echo "my agy tab" >"$T/tab_name"; agy_transcript 8
+agy_hook --agy >/dev/null
+check "agy: leaves a tab you named alone" '! [ -s "$T/do.log" ]'
+
+rm -rf "$T/home/.local"; echo 3 >"$T/tab_name"; agy_transcript 1
+out=$(TERM_ID= agy_hook --agy)
+check "agy: does nothing outside Herdr and still prints {}" '! [ -s "$T/do.log" ] && [ "$out" = "{}" ]'
+
+rm -rf "$T/home/.local"; echo 4 >"$T/tab_name"; agy_transcript 1
+out=$(agy_hook)
+check "agy: auto-detects Antigravity payload without --agy flag" 'agy_renamed && [ "$out" = "{}" ]'
 
 # --- cellar install / remove ---------------------------------------------------
-export CLAUDE_CONFIG_DIR="$T/claude" HERDR_APP_HOME="$T/herdr"
-mkdir -p "$CLAUDE_CONFIG_DIR"
+export CLAUDE_CONFIG_DIR="$T/claude" AGY_CONFIG_DIR="$T/agy" HERDR_APP_HOME="$T/herdr"
+mkdir -p "$CLAUDE_CONFIG_DIR" "$AGY_CONFIG_DIR"
 S="$CLAUDE_CONFIG_DIR/settings.json"
+A="$AGY_CONFIG_DIR/hooks.json"
 cat >"$S" <<'EOF'
 {"model":"opus","hooks":{"Stop":[{"hooks":[{"type":"command","command":"other-stop.sh"}]}],
  "PreToolUse":[{"matcher":"Bash","hooks":[{"type":"command","command":"guard.sh"}]}]}}
+EOF
+cat >"$A" <<'EOF'
+{"lint-checker":{"PostToolUse":[{"matcher":"run_command","hooks":[{"type":"command","command":"./lint.sh"}]}]}}
 EOF
 cellar() { "$ROOT/cellar" "$@" >/dev/null; }
 
@@ -86,18 +160,29 @@ check "install adds the Stop hook with the package path" \
   "jq -e --arg c '\"$PKG/hooks/tab-namer.sh\"' 'any(.hooks.Stop[].hooks[]; .command == \$c)' '$S' >/dev/null"
 check "install keeps your other settings and hooks" \
   "jq -e '.model == \"opus\" and .hooks.PreToolUse[0].hooks[0].command == \"guard.sh\" and .hooks.Stop[0].hooks[0].command == \"other-stop.sh\"' '$S' >/dev/null"
+check "install adds the Antigravity Stop hook with the package path" \
+  "jq -e --arg c '\"$PKG/hooks/tab-namer.sh\" --agy' '.\"tab-namer\".Stop[0].command == \$c' '$A' >/dev/null"
+check "install keeps your other Antigravity hooks" \
+  "jq -e '.\"lint-checker\".PostToolUse[0].hooks[0].command == \"./lint.sh\"' '$A' >/dev/null"
 check "list shows it as hooked" '"$ROOT/cellar" | grep -Eq "^tab-namer +hooked"'
 
 cellar install tab-namer
 check "installing twice adds it once" "[ \$(jq '[.hooks.Stop[].hooks[] | select(.command | contains(\"tab-namer\"))] | length' '$S') = 1 ]"
+check "installing twice keeps one Antigravity hook" "[ \$(jq '.\"tab-namer\".Stop | length' '$A') = 1 ]"
 
 cellar remove tab-namer
 check "remove takes the hook out and leaves the rest" \
   "jq -e '.hooks.Stop == [{hooks:[{type:\"command\",command:\"other-stop.sh\"}]}] and .model == \"opus\"' '$S' >/dev/null"
+check "remove takes the Antigravity hook out and leaves the rest" \
+  "jq -e '(has(\"tab-namer\") | not) and has(\"lint-checker\")' '$A' >/dev/null"
 
 echo '{"model":"opus"}' >"$S"
-cellar install tab-namer; cellar remove tab-namer
+rm -f "$A"
+cellar install tab-namer
+check "install creates Antigravity hooks.json if missing" "jq -e '.\"tab-namer\".Stop | length == 1' '$A' >/dev/null"
+cellar remove tab-namer
 check "remove drops an empty hooks key it created" "jq -e '. == {model:\"opus\"}' '$S' >/dev/null"
+check "remove leaves empty object in Antigravity hooks.json" "jq -e '. == {}' '$A' >/dev/null"
 
 rm "$S"; cellar install tab-namer
 check "install creates settings.json if missing" "jq -e '.hooks.Stop | length == 1' '$S' >/dev/null"
@@ -105,6 +190,10 @@ check "install creates settings.json if missing" "jq -e '.hooks.Stop | length ==
 echo 'not json' >"$S"
 check "install refuses broken settings and leaves them alone" \
   "! '$ROOT/cellar' install tab-namer 2>/dev/null && [ \"\$(cat '$S')\" = 'not json' ]"
+
+echo '{}' >"$S"; echo 'not json' >"$A"
+check "install refuses broken Antigravity hooks.json and leaves it alone" \
+  "! '$ROOT/cellar' install tab-namer 2>/dev/null && [ \"\$(cat '$A')\" = 'not json' ]"
 
 echo
 if [ "$fails" = 0 ]; then echo "all passed"; else echo "$fails failed"; exit 1; fi
