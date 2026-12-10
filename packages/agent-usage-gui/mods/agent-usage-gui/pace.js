@@ -1,0 +1,300 @@
+// pace.js: pure quota pace, forecast, and formatting helpers for Claude, Codex, and Antigravity.
+
+export const HOUR_MS = 3_600_000;
+export const DAY_MS = 86_400_000;
+export const WEEK_MS = 7 * DAY_MS;
+export const FIVE_HOUR_MS = 5 * HOUR_MS;
+
+const WEEKDAYS_SHORT = ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"];
+const MONTHS_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+
+export function fmtClock(ms) {
+  const d = new Date(ms);
+  const h = d.getHours();
+  const m = d.getMinutes();
+  return `${h < 10 ? "0" : ""}${h}:${m < 10 ? "0" : ""}${m}`;
+}
+
+export function fmtDuration(ms) {
+  if (!Number.isFinite(ms) || ms <= 0) return "now";
+  const mins = Math.round(ms / 60_000);
+  if (mins < 60) return `${Math.max(1, mins)}m`;
+  const hrs = Math.floor(mins / 60);
+  const remM = mins % 60;
+  if (hrs < 48) return remM >= 15 ? `${hrs}h ${remM}m` : `${hrs}h`;
+  const days = Math.floor(hrs / 24);
+  const remH = hrs % 24;
+  return remH >= 4 ? `${days}d ${remH}h` : `${days}d`;
+}
+
+export function fmtReset(resets, now) {
+  if (!Number.isFinite(resets)) return null;
+  const left = resets - now;
+  if (left <= 0) return "resetting";
+  if (left < 36 * HOUR_MS) return `in ${fmtDuration(left)}`;
+  const d = new Date(resets);
+  return `${WEEKDAYS_SHORT[d.getDay()]} ${fmtClock(resets)}`;
+}
+
+export function fmtAgo(ms, now) {
+  if (!Number.isFinite(ms)) return "";
+  const mins = Math.floor((now - ms) / 60_000);
+  if (mins < 1) return "just now";
+  if (mins < 60) return `${mins}m ago`;
+  const hrs = Math.floor(mins / 60);
+  if (hrs < 24) return `${hrs}h ago`;
+  const days = Math.floor(hrs / 24);
+  if (days < 14) return `${days}d ago`;
+  const d = new Date(ms);
+  return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
+}
+
+export function fmtTokens(v) {
+  if (!Number.isFinite(v) || v <= 0) return "0";
+  const units = [
+    [1e12, "T"],
+    [1e9, "B"],
+    [1e6, "M"],
+    [1e3, "k"],
+  ];
+  for (const [div, suffix] of units) {
+    if (v >= div) {
+      const scaled = v / div;
+      const rounded = scaled < 10 ? Math.round(scaled * 10) / 10 : Math.round(scaled);
+      return `${rounded}${suffix}`;
+    }
+  }
+  return String(Math.round(v));
+}
+
+export function fmtMoney(v, est = false) {
+  if (!Number.isFinite(v) || v <= 0) return "$0";
+  const prefix = est ? "≈" : "";
+  if (v < 0.01) return `${prefix}<$0.01`;
+  if (v < 10) return `${prefix}$${v.toFixed(2)}`;
+  const rounded = Math.round(v).toString().replace(/\B(?=(\d{3})+(?!\d))/g, ",");
+  return `${prefix}$${rounded}`;
+}
+
+/**
+ * Evaluates a single quota window (weekly or 5h).
+ * Returns { pct, evenPct, projected, runsOutAt, level, words, resets, windowMs, danger }.
+ */
+export function evaluateLimit(pct, resets, windowMs, now) {
+  if (typeof pct !== "number" || !Number.isFinite(pct)) return null;
+  const clamped = Math.max(0, Math.min(100, pct));
+  const hasReset = Number.isFinite(resets) && resets > now;
+  const elapsed = hasReset ? Math.max(0, windowMs - (resets - now)) : null;
+  const evenPct = elapsed !== null ? Math.max(0, Math.min(100, (elapsed / windowMs) * 100)) : null;
+
+  // Avoid wild early-window projections before enough time & usage have accumulated.
+  let projected = null;
+  let runsOutAt = null;
+  const enoughElapsed = hasReset && elapsed >= windowMs * 0.15;
+  if (hasReset && clamped > 0 && clamped < 100) {
+    const minElapsed = windowMs * 0.15;
+    const effElapsed = Math.max(elapsed, minElapsed);
+    const ratePerMs = clamped / effElapsed;
+    projected = Math.min(200, ratePerMs * windowMs);
+    if (enoughElapsed && clamped >= 25 && projected > 100 && ratePerMs > 0) {
+      runsOutAt = now + (100 - clamped) / ratePerMs;
+    }
+  }
+
+  let level = "ok";
+  if (clamped >= 100) level = "out";
+  else if (clamped >= 90 || (enoughElapsed && clamped >= 35 && projected !== null && projected >= 105)) level = "hot";
+  else if (clamped >= 75 || (enoughElapsed && clamped >= 25 && projected !== null && projected >= 85) || (evenPct !== null && clamped >= 35 && clamped - evenPct >= 20)) {
+    level = "tight";
+  }
+
+  const resetStr = hasReset ? fmtReset(resets, now) : null;
+  let words;
+  if (clamped >= 100) {
+    words = resetStr ? `dry · resets ${resetStr}` : "limit reached";
+  } else if (clamped === 0) {
+    words = resetStr ? `0% · resets ${resetStr}` : "unused";
+  } else if (runsOutAt && runsOutAt < resets) {
+    words = `runs out in ${fmtDuration(runsOutAt - now)}`;
+  } else if (level === "hot" || level === "tight") {
+    words = resetStr ? `tight · resets ${resetStr}` : "running hot";
+  } else if (resetStr) {
+    words = `on pace · resets ${resetStr}`;
+  } else {
+    words = `${Math.round(clamped)}% used`;
+  }
+
+  // Danger score for ordering / selecting most urgent window (higher = more urgent)
+  const levelRank = { out: 400, hot: 300, tight: 200, ok: 100 }[level];
+  const danger = levelRank + clamped + (projected ? Math.min(100, projected) * 0.25 : 0);
+
+  return {
+    pct: Math.round(clamped * 10) / 10,
+    evenPct: evenPct !== null ? Math.round(evenPct * 10) / 10 : null,
+    projected: projected !== null ? Math.round(Math.min(100, projected) * 10) / 10 : null,
+    runsOutAt,
+    level,
+    words,
+    resets: hasReset ? resets : null,
+    windowMs,
+    danger,
+  };
+}
+
+export function levelColor(level, t) {
+  if (level === "out" || level === "hot") return t.ansi1 ?? "#e05a5a";
+  if (level === "tight") return t.ansi3 ?? "#e3a04f";
+  return t.ansi2 ?? "#3fae6a";
+}
+
+function pickUrgentWindow(weekEv, shortEv) {
+  if (weekEv && !shortEv) return { ev: weekEv, isShort: false };
+  if (!weekEv && shortEv) return { ev: shortEv, isShort: true };
+  if (!weekEv && !shortEv) return null;
+  // Prefer short window only if it's genuinely more urgent (hot/out or significantly fuller)
+  if (shortEv.level === "out" || shortEv.level === "hot") {
+    if (shortEv.danger >= weekEv.danger) return { ev: shortEv, isShort: true };
+  }
+  if (shortEv.pct >= 80 && shortEv.pct > weekEv.pct + 15) return { ev: shortEv, isShort: true };
+  return { ev: weekEv, isShort: false };
+}
+
+/**
+ * Builds the sidebar glance rows from collector limits.
+ * Antigravity's 3P (Claude & GPT) pool is shown in the sidebar only when used > 0%.
+ */
+export function buildSidebarRows(limits, now) {
+  if (!limits || typeof limits !== "object") return [];
+  const rows = [];
+  const STALE_MS = 6 * HOUR_MS;
+
+  // 1. Claude
+  if (limits.claude) {
+    const c = limits.claude;
+    const w = c.week ? evaluateLimit(c.week.pct, c.week.resets, WEEK_MS, now) : null;
+    const f = c.fiveHour ? evaluateLimit(c.fiveHour.pct, c.fiveHour.resets, FIVE_HOUR_MS, now) : null;
+    const picked = pickUrgentWindow(w, f);
+    if (picked) {
+      const stale = Number.isFinite(c.at) && now - c.at > STALE_MS;
+      rows.push({
+        id: "claude",
+        agent: "claude",
+        label: "Claude",
+        windowTag: picked.isShort ? "5h" : "7d",
+        stale,
+        ...picked.ev,
+        tooltip: `Claude ${picked.isShort ? "5h" : "week"} · ${Math.round(picked.ev.pct)}% · ${picked.ev.words}`,
+      });
+    }
+  }
+
+  // 2. Codex
+  if (limits.codex) {
+    const x = limits.codex;
+    const w = x.week ? evaluateLimit(x.week.pct, x.week.resets, WEEK_MS, now) : null;
+    const s = x.short ? evaluateLimit(x.short.pct, x.short.resets, x.short.windowMs || FIVE_HOUR_MS, now) : null;
+    const picked = pickUrgentWindow(w, s);
+    if (picked) {
+      rows.push({
+        id: "codex",
+        agent: "codex",
+        label: "Codex",
+        windowTag: picked.isShort ? fmtDuration(x.short.windowMs || FIVE_HOUR_MS) : "7d",
+        stale: false,
+        ...picked.ev,
+        tooltip: `Codex ${picked.isShort ? "short" : "week"} · ${Math.round(picked.ev.pct)}% · ${picked.ev.words}`,
+      });
+    }
+  }
+
+  // 3. Antigravity — Gemini Models (always shown when available)
+  const agy = limits.antigravity;
+  if (agy?.gemini) {
+    const g = agy.gemini;
+    const w = g.week ? evaluateLimit(g.week.pct, g.week.resets, WEEK_MS, now) : null;
+    const f = g.fiveHour ? evaluateLimit(g.fiveHour.pct, g.fiveHour.resets, FIVE_HOUR_MS, now) : null;
+    const picked = pickUrgentWindow(w, f);
+    if (picked) {
+      const stale = Boolean(agy.staleError) || (Number.isFinite(agy.at) && now - agy.at > STALE_MS);
+      rows.push({
+        id: "agy-gemini",
+        agent: "antigravity",
+        label: "AGY",
+        windowTag: picked.isShort ? "5h" : "7d",
+        stale,
+        ...picked.ev,
+        tooltip: `Antigravity Gemini ${picked.isShort ? "5h" : "week"} · ${Math.round(picked.ev.pct)}% · ${picked.ev.words}`,
+      });
+    }
+  }
+
+  // 4. Antigravity — 3P (Claude & GPT) pool: only in sidebar when used > 0%
+  if (agy?.thirdParty) {
+    const tp = agy.thirdParty;
+    const wPct = tp.week?.pct ?? 0;
+    const fPct = tp.fiveHour?.pct ?? 0;
+    if (wPct > 0 || fPct > 0) {
+      const w = tp.week ? evaluateLimit(tp.week.pct, tp.week.resets, WEEK_MS, now) : null;
+      const f = tp.fiveHour ? evaluateLimit(tp.fiveHour.pct, tp.fiveHour.resets, FIVE_HOUR_MS, now) : null;
+      const picked = pickUrgentWindow(w, f);
+      if (picked) {
+        rows.push({
+          id: "agy-3p",
+          agent: "antigravity",
+          label: "AGY 3P",
+          windowTag: picked.isShort ? "5h" : "7d",
+          stale: Boolean(agy.staleError),
+          ...picked.ev,
+          tooltip: `Antigravity Claude/GPT ${picked.isShort ? "5h" : "week"} · ${Math.round(picked.ev.pct)}% · ${picked.ev.words}`,
+        });
+      }
+    }
+  }
+
+  return rows;
+}
+
+/**
+ * Builds the full list of limit rulers for the dialog view.
+ * Always includes Antigravity Gemini; includes Antigravity 3P in dialog when present
+ * (marked subdued if 0% used).
+ */
+export function buildDialogRulers(limits, now) {
+  if (!limits || typeof limits !== "object") return [];
+  const rulers = [];
+  const push = (id, agent, title, sub, ev, extra = {}) => {
+    if (!ev) return;
+    rulers.push({ id, agent, title, sub, ...ev, ...extra });
+  };
+
+  if (limits.claude) {
+    const c = limits.claude;
+    if (c.week) push("claude-week", "claude", "Claude", "Weekly", evaluateLimit(c.week.pct, c.week.resets, WEEK_MS, now));
+    if (c.fiveHour) push("claude-5h", "claude", "Claude", "5-hour", evaluateLimit(c.fiveHour.pct, c.fiveHour.resets, FIVE_HOUR_MS, now));
+  }
+  if (limits.codex) {
+    const x = limits.codex;
+    if (x.week) push("codex-week", "codex", "Codex", x.plan ? `Weekly · ${x.plan}` : "Weekly", evaluateLimit(x.week.pct, x.week.resets, WEEK_MS, now));
+    if (x.short) {
+      const label = x.short.windowMinutes === 300 ? "5-hour" : fmtDuration(x.short.windowMs || FIVE_HOUR_MS);
+      push("codex-short", "codex", "Codex", label, evaluateLimit(x.short.pct, x.short.resets, x.short.windowMs || FIVE_HOUR_MS, now));
+    }
+  }
+  if (limits.antigravity?.gemini) {
+    const g = limits.antigravity.gemini;
+    if (g.week) push("agy-gem-week", "antigravity", "Antigravity", "Gemini Weekly", evaluateLimit(g.week.pct, g.week.resets, WEEK_MS, now));
+    if (g.fiveHour) push("agy-gem-5h", "antigravity", "Antigravity", "Gemini 5-hour", evaluateLimit(g.fiveHour.pct, g.fiveHour.resets, FIVE_HOUR_MS, now));
+  }
+  if (limits.antigravity?.thirdParty) {
+    const tp = limits.antigravity.thirdParty;
+    const anyUsed = (tp.week?.pct ?? 0) > 0 || (tp.fiveHour?.pct ?? 0) > 0;
+    if (tp.week) {
+      push("agy-3p-week", "antigravity", "Antigravity 3P", "Claude/GPT Weekly", evaluateLimit(tp.week.pct, tp.week.resets, WEEK_MS, now), { subdued: !anyUsed });
+    }
+    if (anyUsed && tp.fiveHour) {
+      push("agy-3p-5h", "antigravity", "Antigravity 3P", "Claude/GPT 5-hour", evaluateLimit(tp.fiveHour.pct, tp.fiveHour.resets, FIVE_HOUR_MS, now));
+    }
+  }
+
+  return rulers;
+}

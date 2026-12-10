@@ -1,0 +1,363 @@
+import { describe, it } from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { spawnSync } from "node:child_process";
+
+import {
+  collect,
+  parseAgyUsageJson,
+  estimateCost,
+} from "../mods/agent-usage-gui/collect.mjs";
+import {
+  evaluateLimit,
+  buildSidebarRows,
+  buildDialogRulers,
+  fmtTokens,
+  fmtMoney,
+  WEEK_MS,
+  FIVE_HOUR_MS,
+  HOUR_MS,
+} from "../mods/agent-usage-gui/pace.js";
+import {
+  prepareDoc,
+  buildRangeView,
+  buildHeatmap,
+  formatModelName,
+} from "../mods/agent-usage-gui/reduce.js";
+
+function mkTempHome() {
+  return fs.mkdtempSync(path.join(os.tmpdir(), "aug-test-"));
+}
+
+function writeFile(p, content) {
+  fs.mkdirSync(path.dirname(p), { recursive: true });
+  fs.writeFileSync(p, content, "utf8");
+}
+
+describe("collect.mjs", () => {
+  it("parses agy usage --json for Gemini and 3P groups", () => {
+    const now = Date.parse("2026-12-10T20:00:00Z");
+    const sample = {
+      status: "SUCCESS",
+      command: {
+        name: "usage",
+        data: {
+          groups: [
+            {
+              name: "Gemini Models",
+              buckets: [
+                {
+                  id: "gemini-weekly",
+                  window: "weekly",
+                  remaining_fraction: 0.974,
+                  reset_time: "2026-12-17T20:47:13Z",
+                },
+                {
+                  id: "gemini-5h",
+                  window: "5h",
+                  remaining_fraction: 0.926,
+                  reset_time: "2026-12-11T01:47:13Z",
+                },
+              ],
+            },
+            {
+              name: "Claude and GPT models",
+              buckets: [
+                { id: "3p-weekly", window: "weekly", remaining_fraction: 1 },
+                { id: "3p-5h", window: "5h", remaining_fraction: 1 },
+              ],
+            },
+          ],
+        },
+      },
+    };
+    const res = parseAgyUsageJson(sample, now);
+    assert.equal(res.at, now);
+    assert.equal(res.gemini.week.pct, 2.6);
+    assert.equal(res.gemini.fiveHour.pct, 7.4);
+    assert.equal(res.gemini.week.resets, Date.parse("2026-12-17T20:47:13Z"));
+    assert.equal(res.thirdParty.week.pct, 0);
+    assert.equal(res.thirdParty.week.resets, null);
+  });
+
+  it("collects Claude, Codex, and Antigravity transcripts + quotas together", () => {
+    const home = mkTempHome();
+    const now = Date.parse("2026-12-10T20:50:00Z");
+    try {
+      // 1. Claude statusline cache + transcript (including duplicate streamed chunk)
+      writeFile(
+        path.join(home, ".claude", "statusline", ".usage-cache.json"),
+        JSON.stringify({
+          fiveHour: 45,
+          fiveHourResets: now + 2 * HOUR_MS,
+          sevenDay: 22,
+          sevenDayResets: now + 4 * 24 * HOUR_MS,
+        }),
+      );
+      writeFile(
+        path.join(home, ".claude", "projects", "-Users-me-projA", "sess1.jsonl"),
+        [
+          JSON.stringify({ type: "ai-title", aiTitle: "Fix auth flow" }),
+          JSON.stringify({
+            type: "assistant",
+            timestamp: "2026-12-10T19:10:00Z",
+            cwd: "/Users/me/projA",
+            message: {
+              id: "msg_1",
+              model: "claude-opus-5-5",
+              usage: { input_tokens: 1000, output_tokens: 100, cache_read_input_tokens: 5000, cache_creation_input_tokens: 200 },
+            },
+          }),
+          // Updated streamed chunk for same msg_1 — must overwrite, not double-count
+          JSON.stringify({
+            type: "assistant",
+            timestamp: "2026-12-10T19:10:02Z",
+            cwd: "/Users/me/projA",
+            message: {
+              id: "msg_1",
+              model: "claude-opus-5-5",
+              usage: { input_tokens: 1000, output_tokens: 400, cache_read_input_tokens: 5000, cache_creation_input_tokens: 200 },
+            },
+          }),
+          JSON.stringify({
+            type: "cost-state",
+            totalCostUSD: 0.42,
+            modelUsage: { "claude-opus-5-5": { costUSD: 0.42 } },
+          }),
+        ].join("\n") + "\n",
+      );
+
+      // 2. Codex session with rate_limits + token_count (including duplicate total_tokens)
+      writeFile(
+        path.join(home, ".codex", "sessions", "2026", "12", "10", "rollout-1.jsonl"),
+        [
+          JSON.stringify({
+            timestamp: "2026-12-10T18:00:00Z",
+            type: "session_meta",
+            payload: { id: "codex-1", cwd: "/Users/me/projB", model: "gpt-5.4" },
+          }),
+          JSON.stringify({
+            timestamp: "2026-12-10T18:05:00Z",
+            type: "event_msg",
+            payload: {
+              type: "token_count",
+              info: {
+                total_token_usage: { total_tokens: 3000 },
+                last_token_usage: { input_tokens: 2500, cached_input_tokens: 1000, output_tokens: 500 },
+              },
+              rate_limits: {
+                plan_type: "plus",
+                primary: { used_percent: 18, resets_at: Math.floor((now + 3 * HOUR_MS) / 1000), window_minutes: 300 },
+                secondary: { used_percent: 31, resets_at: Math.floor((now + 5 * 24 * HOUR_MS) / 1000), window_minutes: 10080 },
+              },
+            },
+          }),
+          // Duplicate total_tokens should be skipped
+          JSON.stringify({
+            timestamp: "2026-12-10T18:05:01Z",
+            type: "event_msg",
+            payload: {
+              type: "token_count",
+              info: {
+                total_token_usage: { total_tokens: 3000 },
+                last_token_usage: { input_tokens: 2500, cached_input_tokens: 1000, output_tokens: 500 },
+              },
+            },
+          }),
+        ].join("\n") + "\n",
+      );
+
+      // 3. Antigravity transcript + sqlite metadata + fake agy quota CLI
+      const convId = "conv-1234";
+      writeFile(
+        path.join(home, ".gemini", "antigravity-cli", "brain", convId, ".system_generated", "logs", "transcript.jsonl"),
+        [
+          JSON.stringify({
+            step_index: 0,
+            type: "USER_INPUT",
+            created_at: "2026-12-10T20:00:00Z",
+          }),
+          JSON.stringify({
+            step_index: 1,
+            type: "PLANNER_RESPONSE",
+            created_at: "2026-12-10T20:01:00Z",
+            model: "gemini-4-neon-high",
+            input_tokens: 12000,
+            cache_read_tokens: 8000,
+            output_tokens: 600,
+          }),
+        ].join("\n") + "\n",
+      );
+      const dbPath = path.join(home, ".gemini", "antigravity-cli", "conversation_summaries.db");
+      const sql = `CREATE TABLE conversation_summaries (conversation_id text, title text, workspace_uris text, parent_conversation_id text, nesting_depth integer);
+INSERT INTO conversation_summaries VALUES ('${convId}', 'Build usage mod', '["file:///Users/me/herdr-modkit"]', '', 0);`;
+      const sr = spawnSync("sqlite3", [dbPath, sql], { encoding: "utf8" });
+      assert.equal(sr.status, 0);
+
+      const fakeAgy = path.join(home, "fake-agy.mjs");
+      writeFile(
+        fakeAgy,
+        `process.stdout.write(JSON.stringify({ command: { name: "usage", data: { groups: [
+          { name: "Gemini Models", buckets: [
+            { id: "gemini-weekly", window: "weekly", remaining_fraction: 0.95, reset_time: "2026-12-17T20:00:00Z" },
+            { id: "gemini-5h", window: "5h", remaining_fraction: 0.88, reset_time: "2026-12-11T01:00:00Z" }
+          ]},
+          { name: "Claude and GPT models", buckets: [
+            { id: "3p-weekly", window: "weekly", remaining_fraction: 1 }
+          ]}
+        ]}}}));`,
+      );
+
+      const doc = collect({
+        home,
+        state: null,
+        limits: false,
+        force: true,
+        noAgy: false,
+        agyCmd: ["node", fakeAgy],
+        now,
+      });
+
+      // Limits
+      assert.equal(doc.limits.claude.week.pct, 22);
+      assert.equal(doc.limits.codex.week.pct, 31);
+      assert.equal(doc.limits.codex.plan, "plus");
+      assert.equal(doc.limits.antigravity.gemini.week.pct, 5);
+      assert.equal(doc.limits.antigravity.gemini.fiveHour.pct, 12);
+      assert.equal(doc.limits.antigravity.thirdParty.week.pct, 0);
+
+      // Rows
+      assert.equal(doc.rows.length, 3);
+      const cRow = doc.rows.find((r) => r.agent === "claude");
+      assert.equal(cRow.out, 400); // deduped
+      assert.equal(cRow.cost, 0.42);
+      assert.equal(cRow.project, "/Users/me/projA");
+
+      const xRow = doc.rows.find((r) => r.agent === "codex");
+      assert.equal(xRow.in, 1500); // 2500 - 1000 cached
+      assert.equal(xRow.cr, 1000);
+      assert.equal(xRow.out, 500);
+
+      const aRow = doc.rows.find((r) => r.agent === "antigravity");
+      assert.equal(aRow.in, 12000);
+      assert.equal(aRow.cr, 8000);
+      assert.equal(aRow.out, 600);
+      assert.equal(aRow.model, "gemini-4-neon-high");
+      assert.equal(aRow.project, "/Users/me/herdr-modkit");
+
+      // Sessions
+      const agySess = doc.sessions.find((s) => s.agent === "antigravity");
+      assert.equal(agySess.title, "Build usage mod");
+      assert.equal(agySess.tok, 20600);
+      assert.ok(estimateCost("gemini-4-neon-high", { in: 12000, cr: 8000, out: 600, cw: 0 }) > 0);
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it("outputs JSON when executed through a symlinked mod directory", () => {
+    const tmp = mkTempHome();
+    try {
+      const target = path.resolve("packages/agent-usage-gui/mods/agent-usage-gui");
+      const linkDir = path.join(tmp, "linked-mod");
+      fs.symlinkSync(target, linkDir);
+      const r = spawnSync("node", [path.join(linkDir, "collect.mjs"), "--home", tmp, "--no-state", "--limits", "--no-agy"], {
+        encoding: "utf8",
+        timeout: 5000,
+      });
+      assert.equal(r.status, 0);
+      const doc = JSON.parse(r.stdout);
+      assert.equal(doc.v, 1);
+      assert.equal(doc.took.limitsOnly, true);
+    } finally {
+      fs.rmSync(tmp, { recursive: true, force: true });
+    }
+  });
+});
+
+describe("pace.js", () => {
+  it("hides Antigravity 3P in sidebar when 0% and shows it when > 0%", () => {
+    const now = Date.parse("2026-12-10T20:00:00Z");
+    const baseLimits = {
+      claude: { at: now, week: { pct: 14, resets: now + 5 * 24 * HOUR_MS }, fiveHour: { pct: 30, resets: now + 3 * HOUR_MS } },
+      codex: { at: now, plan: "plus", week: { pct: 20, resets: now + 4 * 24 * HOUR_MS }, short: null },
+      antigravity: {
+        at: now,
+        gemini: { week: { pct: 3, resets: now + 6 * 24 * HOUR_MS }, fiveHour: { pct: 7, resets: now + 4 * HOUR_MS } },
+        thirdParty: { week: { pct: 0, resets: null }, fiveHour: { pct: 0, resets: null } },
+      },
+    };
+
+    const rowsZero = buildSidebarRows(baseLimits, now);
+    assert.deepEqual(rowsZero.map((r) => r.id), ["claude", "codex", "agy-gemini"]);
+
+    // Dialog still shows 3P weekly as subdued when 0%
+    const dialogZero = buildDialogRulers(baseLimits, now);
+    const tpCard = dialogZero.find((r) => r.id === "agy-3p-week");
+    assert.ok(tpCard);
+    assert.equal(tpCard.subdued, true);
+
+    // When 3P > 0%, sidebar includes it too
+    const activeLimits = structuredClone(baseLimits);
+    activeLimits.antigravity.thirdParty.week = { pct: 12, resets: now + 6 * 24 * HOUR_MS };
+    const rowsUsed = buildSidebarRows(activeLimits, now);
+    assert.deepEqual(rowsUsed.map((r) => r.id), ["claude", "codex", "agy-gemini", "agy-3p"]);
+  });
+
+  it("evaluates pace levels and formats tokens/money", () => {
+    const now = Date.parse("2026-12-10T20:00:00Z");
+    const ok = evaluateLimit(15, now + 5 * 24 * HOUR_MS, WEEK_MS, now);
+    assert.equal(ok.level, "ok");
+
+    const hot = evaluateLimit(95, now + 4 * HOUR_MS, FIVE_HOUR_MS, now);
+    assert.equal(hot.level, "hot");
+
+    const out = evaluateLimit(100, now + 2 * HOUR_MS, FIVE_HOUR_MS, now);
+    assert.equal(out.level, "out");
+
+    assert.equal(fmtTokens(1_540_000), "1.5M");
+    assert.equal(fmtTokens(42_000), "42k");
+    assert.equal(fmtMoney(12.4, true), "≈$12");
+    assert.equal(fmtMoney(3.45, false), "$3.45");
+  });
+});
+
+describe("reduce.js", () => {
+  it("aggregates ranges, agent filters, model names, and heatmap", () => {
+    const now = Date.parse("2026-12-10T20:00:00Z");
+    const doc = {
+      v: 1,
+      at: now,
+      limits: {},
+      rows: [
+        { d: "2026-12-10", h: 14, agent: "claude", project: "/Users/me/repos/app", model: "claude-opus-5-5", sub: false, n: 5, in: 10000, out: 2000, cr: 50000, cw: 1000, cost: 1.5, est: false },
+        { d: "2026-12-10", h: 15, agent: "antigravity", project: "/Users/me/repos/app", model: "gemini-4-neon-high", sub: false, n: 3, in: 20000, out: 1000, cr: 10000, cw: 0, cost: 0.07, est: true },
+        { d: "2026-12-09", h: 11, agent: "codex", project: "/Users/me/repos/other", model: "gpt-5.4-mini", sub: false, n: 2, in: 5000, out: 500, cr: 0, cw: 0, cost: 0.01, est: true },
+      ],
+      sessions: [
+        { id: "s1", agent: "antigravity", project: "/Users/me/repos/app", title: "AGY work", first: now - HOUR_MS, last: now - 1000, n: 3, tok: 31000, cost: 0.07, est: true, model: "gemini-4-neon-high", sub: 0 },
+      ],
+    };
+
+    const data = prepareDoc(doc);
+    const week = buildRangeView(data, "week");
+    assert.equal(week.T, 63000 + 31000 + 5500);
+    assert.equal(week.projects.length, 2);
+    assert.equal(week.modelsByAgent.length, 3);
+
+    const agyOnly = buildRangeView(data, "week", { agent: "antigravity" });
+    assert.equal(agyOnly.T, 31000);
+    assert.equal(agyOnly.modelsByAgent.length, 1);
+    assert.equal(agyOnly.modelsByAgent[0].models[0].name, "Gemini 4 Neon (High)");
+
+    assert.equal(formatModelName("claude-opus-5-5"), "Opus 5.5");
+    assert.equal(formatModelName("gpt-5.4-mini"), "GPT-5.4 Mini");
+    assert.equal(formatModelName("gemini-4-neon-high"), "Gemini 4 Neon (High)");
+
+    const hm = buildHeatmap(data);
+    assert.equal(hm.activeDays, 2);
+    assert.equal(hm.streak, 2);
+  });
+});
