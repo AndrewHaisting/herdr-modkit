@@ -115,18 +115,21 @@ assert.deepEqual(P.statusPaths(
   'R  "openspec/changes/o ld/a.md" -> "openspec/changes/add-d/\\303\\251.md"\n'),
 ["openspec/changes/add-a/tasks.md", "openspec/changes/add-b/proposal.md", "openspec/changes/add-c/a.md", "openspec/changes/add-d/é.md"]);
 
-const t = P.touchedChanges("/w/app", {
-  uncommitted: ["openspec/changes/add-a/tasks.md", "openspec/specs/auth/spec.md", "openspec/changes/archive", "README.md"],
-  onBranch: ["openspec/changes/add-a/proposal.md", "openspec/changes/add-b/design.md", "openspec/changes/archive/2026-01-01-x/tasks.md"],
-});
-assert.deepEqual([...t.entries()], [
-  ["/w/app/openspec/changes/add-a", ["uncommitted", "on branch"]],
-  ["/w/app/openspec/changes/add-b", ["on branch"]],
-  ["/w/app/openspec/changes/archive/2026-01-01-x", ["on branch"]],
+// Uncommitted only, committed on the branch only, both, and paths outside any change.
+const t = P.changedHere("/w/app", [
+  "openspec/changes/add-a/tasks.md", "openspec/specs/auth/spec.md", "openspec/changes/archive", "README.md",
+  "openspec/changes/add-a/proposal.md", "openspec/changes/add-b/design.md", "openspec/changes/archive/2026-01-01-x/tasks.md",
 ]);
-assert.deepEqual([...P.touchedChanges("/w/app", { onBranch: ["openspec/changes/z/a.md"], uncommitted: ["openspec/changes/z/a.md"] }).values()],
-  [["uncommitted", "on branch"]]);
-assert.equal(P.touchedChanges("/w/app", { uncommitted: ["openspec/specs/auth/spec.md"] }).size, 0);
+assert.deepEqual([...t], [
+  "/w/app/openspec/changes/add-a",
+  "/w/app/openspec/changes/add-b",
+  "/w/app/openspec/changes/archive/2026-01-01-x",
+]);
+assert.equal(P.changedHere("/w/app", ["openspec/specs/auth/spec.md"]).size, 0);
+assert.equal(P.changedHere("/w/app").size, 0);
+// A rename into a change counts for the change it moved into.
+assert.deepEqual([...P.changedHere("/w/app", P.statusPaths("R  notes.md -> openspec/changes/add-c/notes.md"))],
+  ["/w/app/openspec/changes/add-c"]);
 
 // ---- lists ----
 assert.equal(P.requirementCount(parseSpec(`# S

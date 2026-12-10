@@ -28,69 +28,17 @@ assert.equal(change(ACTIVE, { tasksText: null }).id, "drafting");
 // Ready to apply, partway, done.
 assert.deepEqual(change(ACTIVE), { id: "ready", label: "Ready to apply", done: 0, total: 5 });
 assert.deepEqual(change(ACTIVE, { tasksText: tasks(2, 5) }), { id: "applying", label: "Applying", done: 2, total: 5 });
-assert.deepEqual(change(ACTIVE, { tasksText: tasks(5, 5) }), { id: "applied", label: "Applied", done: 5, total: 5 });
+assert.deepEqual(change(ACTIVE, { tasksText: tasks(5, 5) }), { id: "applied", label: "Ready to archive", done: 5, total: 5 });
 // Task list without items.
 assert.equal(change(ACTIVE, { tasksText: "# Tasks\n\nNothing yet." }).id, "ready");
 
-// ---- workflow to stage mapping ---------------------------------------------
+// ---- row words -------------------------------------------------------------
 
-const mapping = {
-  explore: ["openspec-explore", "/opsx:explore"],
-  propose: ["openspec-propose", "/opsx:propose", "/opsx:new", "/opsx:ff", "/opsx:continue"],
-  apply: ["openspec-apply-change", "/opsx:apply"],
-  archive: ["openspec-archive-change", "/opsx:archive"],
-  sync: ["openspec-sync-specs", "/opsx:sync"],
-  update: ["openspec-update-change", "/opsx:update"],
-  verify: ["/opsx:verify"],
-};
-for (const [stage, names] of Object.entries(mapping)) {
-  for (const n of names) {
-    if (n.startsWith("/")) {
-      assert.equal(S.stageForPrompt(`${n} add-x`), stage, n);
-      assert.equal(S.stageForSkill(n.slice(1)), stage, `${n} as a skill`);
-    } else {
-      assert.equal(S.stageForSkill(n), stage, n);
-      assert.equal(S.stageForPrompt(`/${n}`), stage, `/${n}`);
-    }
-  }
-}
-// Skill-named slash command, and a plugin-qualified skill.
-assert.equal(S.stageForPrompt("/openspec-archive-change add-x"), "archive");
-assert.equal(S.stageForSkill("openspec:openspec-apply-change"), "apply");
-// The general skill, other skills and plain prompts map to nothing.
-assert.equal(S.stageForSkill("openspec"), null);
-assert.equal(S.stageForSkill("commit"), null);
-assert.equal(S.stageForSkill(undefined), null);
-assert.equal(S.stageForPrompt("/commit"), null);
-assert.equal(S.stageForPrompt("what's next?"), null);
-assert.equal(S.stageForPrompt("please run /opsx:apply"), null);
-// Leading whitespace in a prompt.
-assert.equal(S.stageForPrompt("  \n/opsx:propose add dark mode"), "propose");
-assert.deepEqual(S.slashCommand(" /opsx:apply add-x now"), { name: "opsx:apply", args: "add-x now" });
-
-// ---- naming the change -----------------------------------------------------
-
-const names = ["add-x", "show-workflow-stage"];
-assert.equal(S.pickChange("add-x", names), "add-x");
-assert.equal(S.pickChange("add dark mode", names), null);
-assert.equal(S.pickChange("please do `show-workflow-stage`, thanks", names), "show-workflow-stage");
-assert.equal(S.pickChange("openspec/changes/add-x/", names), "add-x");
-assert.equal(S.pickChange("/repo/openspec/changes/add-x/tasks.md", names), null);
-assert.equal(S.pickChange("archive add-x", [...names, "archive"]), "add-x");
-assert.equal(S.pickChange(undefined, names), null);
-
-// ---- live stage ------------------------------------------------------------
-
-assert.deepEqual(S.liveStage({ "openspec.stage": "apply" }, ACTIVE), { stage: "apply", word: "applying" });
-assert.equal(S.liveStage({ "openspec.stage": "dance" }, ACTIVE), null);
-assert.equal(S.liveStage({}, ACTIVE), null);
-assert.equal(S.liveStage(undefined, ACTIVE), null);
-assert.equal(S.liveStage({ "openspec.stage": "toString" }, ACTIVE), null);
-// Agent works on another change.
-assert.equal(S.liveStage({ "openspec.stage": "apply", "openspec.change": "add-y" }, ACTIVE), null);
-// Agent works on this (archived) change: compared without the date.
-assert.deepEqual(S.liveStage({ "openspec.stage": "archive", "openspec.change": "add-x" }, ARCHIVED), { stage: "archive", word: "archiving" });
-// No change label.
-assert.deepEqual(S.liveStage({ "openspec.stage": "propose" }, "add-z"), { stage: "propose", word: "proposing" });
+assert.equal(S.rowWord(change(ACTIVE, { tasksText: null })), "Drafting");
+assert.equal(S.rowWord(change(ACTIVE)), "Ready");
+assert.equal(S.rowWord(change(ACTIVE, { tasksText: "# Tasks\n\nNothing yet." })), "Ready");
+assert.equal(S.rowWord(change(ACTIVE, { tasksText: tasks(2, 5) })), "2/5");
+assert.equal(S.rowWord(change(ACTIVE, { tasksText: tasks(5, 5) })), "Archive");
+assert.equal(S.rowWord(change(ARCHIVED)), null);
 
 console.log("stage tests passed");
