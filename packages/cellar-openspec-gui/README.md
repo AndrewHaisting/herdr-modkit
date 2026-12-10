@@ -26,6 +26,10 @@ The first time Herdr sees the mod, it adds the link handler to your personal lay
 - Cmd-click a path like `openspec/changes/add-thing/tasks.md` in a terminal.
 - Or open the command palette and run **OpenSpec viewer** to pick from the repo's changes.
 
+### As a side panel
+
+Put the viewer in your layout as a block with `"props": { "panel": true }` (in a hidden column with an id), and add a button that runs `layout.show` / `layout.hide` on it. The panel follows the focused tab: it shows that tab's repo, and goes back to the change you last had open there. While it's showing, Cmd-clicks open in it.
+
 ## Develop
 
 If the mod is linked, your edits hot-reload in Herdr. After a change, run:
