@@ -13,6 +13,9 @@ import {
 import {
   evaluateLimit,
   buildSidebarRows,
+  buildSidebarPools,
+  fmtResetShort,
+  windowTooltip,
   buildDialogRulers,
   fmtTokens,
   fmtMoney,
@@ -304,6 +307,78 @@ describe("pace.js", () => {
     activeLimits.antigravity.thirdParty.week = { pct: 12, resets: now + 6 * 24 * HOUR_MS };
     const rowsUsed = buildSidebarRows(activeLimits, now);
     assert.deepEqual(rowsUsed.map((r) => r.id), ["claude", "codex", "agy-gemini", "agy-3p"]);
+  });
+
+  it("builds sidebar pools with both windows, 3P visibility, and stale flags", () => {
+    const now = Date.parse("2026-12-10T20:00:00Z");
+    const limits = {
+      claude: { at: now, week: { pct: 14, resets: now + 5 * 24 * HOUR_MS }, fiveHour: { pct: 30, resets: now + 3 * HOUR_MS } },
+      codex: { at: now, week: { pct: 20, resets: now + 4 * 24 * HOUR_MS }, short: null },
+      antigravity: {
+        at: now,
+        gemini: { week: { pct: 3, resets: now + 6 * 24 * HOUR_MS }, fiveHour: { pct: 7, resets: now + 4 * HOUR_MS } },
+        thirdParty: { week: { pct: 0, resets: null }, fiveHour: { pct: 0, resets: null } },
+      },
+    };
+
+    const pools = buildSidebarPools(limits, now);
+    assert.deepEqual(pools.map((p) => p.id), ["claude", "codex", "agy-gemini"]);
+    assert.deepEqual(pools.map((p) => p.id), buildSidebarRows(limits, now).map((r) => r.id));
+    const [claude, codex, agy] = pools;
+    assert.equal(claude.short.pct, 30);
+    assert.equal(claude.week.pct, 14);
+    assert.equal(claude.short.windowMs, FIVE_HOUR_MS);
+    assert.equal(claude.stale, false);
+    assert.equal(codex.short, null);
+    assert.equal(codex.week.pct, 20);
+    assert.equal(agy.label, "AGY");
+    assert.equal(agy.agent, "antigravity");
+
+    // 3P shown once used; Codex short uses its own window length.
+    const used = structuredClone(limits);
+    used.antigravity.thirdParty.fiveHour = { pct: 5, resets: now + 2 * HOUR_MS };
+    used.codex.short = { pct: 10, resets: now + HOUR_MS, windowMs: 2 * HOUR_MS };
+    const usedPools = buildSidebarPools(used, now);
+    assert.deepEqual(usedPools.map((p) => p.id), ["claude", "codex", "agy-gemini", "agy-3p"]);
+    assert.equal(usedPools[1].short.windowMs, 2 * HOUR_MS);
+    assert.equal(usedPools[1].short.evenPct, 50);
+    assert.equal(usedPools[3].short.pct, 5);
+    assert.equal(usedPools[3].week.pct, 0);
+
+    // Stale: Claude older than 6h, Antigravity staleError marks both AGY pools.
+    const stale = structuredClone(used);
+    stale.claude.at = now - 7 * HOUR_MS;
+    stale.antigravity.staleError = "boom";
+    const stalePools = buildSidebarPools(stale, now);
+    assert.deepEqual(stalePools.map((p) => p.stale), [true, false, true, true]);
+
+    assert.deepEqual(buildSidebarPools(null, now), []);
+    assert.deepEqual(buildSidebarPools({ claude: { at: now } }, now), []);
+  });
+
+  it("formats short reset labels", () => {
+    const now = Date.parse("2026-12-10T20:00:00Z");
+    assert.equal(fmtResetShort(now + 2 * HOUR_MS + 27 * 60_000, now), "2h 27m");
+    assert.equal(fmtResetShort(now + 34 * 60_000, now), "34m");
+    assert.equal(fmtResetShort(now + 4 * HOUR_MS, now), "4h");
+    const later = now + 3 * 24 * HOUR_MS;
+    const d = new Date(later);
+    const clock = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    assert.equal(fmtResetShort(later, now), `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()]} ${clock}`);
+    assert.equal(fmtResetShort(null, now), "—");
+    assert.equal(fmtResetShort(now - 1000, now), "—");
+  });
+
+  it("builds per-window sidebar tooltips", () => {
+    const now = Date.parse("2026-12-10T20:00:00Z");
+    const resets = now + 2 * HOUR_MS;
+    const ev = evaluateLimit(40, resets, FIVE_HOUR_MS, now);
+    const d = new Date(resets);
+    const clock = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
+    assert.equal(windowTooltip("Claude", "5h", ev, now), `Claude 5h · 40% used · even pace 60% · ~67% at reset · resets ${clock}`);
+    assert.match(windowTooltip("Claude", "7d", evaluateLimit(10, now + 3 * 24 * HOUR_MS, WEEK_MS, now), now), /resets (Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d\d:\d\d$/);
+    assert.equal(windowTooltip("Codex", "5h", evaluateLimit(12, null, FIVE_HOUR_MS, now), now), "Codex 5h · 12% used");
+    assert.equal(windowTooltip("Codex", "5h", null, now), "Codex 5h · no data");
   });
 
   it("evaluates pace levels and formats tokens/money", () => {

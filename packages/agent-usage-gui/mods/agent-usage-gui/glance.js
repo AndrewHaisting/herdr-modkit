@@ -1,6 +1,6 @@
 // glance.js: compact sidebar widget (props: { role: "side" }) for Claude, Codex, and Antigravity.
-// Renders one row per active agent (plus Antigravity 3P only when > 0% used), supports both
-// expanded sidebar and collapsed rail mode, and opens the full dialog on click.
+// Expanded mode shows each agent pool's 5h and 7d windows side by side (plus Antigravity 3P only
+// when > 0% used); collapsed rail mode shows the more urgent window per agent. Click opens the dialog.
 
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
@@ -8,7 +8,7 @@ import {
   exec, readTextFile, home, appHome, theme, settings, layout, run,
   checking, agents, shared, setShared, window as app,
 } from "herdr";
-import { buildSidebarRows, levelColor } from "./pace.js";
+import { buildSidebarRows, buildSidebarPools, fmtResetShort, levelColor, windowTooltip } from "./pace.js";
 import { AGENT_META } from "./reduce.js";
 
 const MOD = "agent-usage-gui";
@@ -47,7 +47,7 @@ export default class Glance {
     this.limits = null;
     this.limitsAt = 0;
     this.rows = [];
-    this.hoverId = null;
+    this.pools = [];
     this.refreshing = false;
     this.error = null;
 
@@ -69,7 +69,7 @@ export default class Glance {
     if (pub?.limits) {
       this.limits = pub.limits;
       this.limitsAt = pub.at ?? 0;
-      this.rows = buildSidebarRows(this.limits, Date.now());
+      this.setLimitsView(Date.now());
       return;
     }
     try {
@@ -78,7 +78,7 @@ export default class Glance {
       if (doc?.limits) {
         this.limits = doc.limits;
         this.limitsAt = doc.at ?? 0;
-        this.rows = buildSidebarRows(this.limits, Date.now());
+        this.setLimitsView(Date.now());
       }
     } catch { /* no snapshot yet */ }
   }
@@ -88,8 +88,14 @@ export default class Glance {
     if (!pub?.limits || (pub.at ?? 0) <= this.limitsAt) return false;
     this.limits = pub.limits;
     this.limitsAt = pub.at;
-    this.rows = buildSidebarRows(this.limits, now);
+    this.setLimitsView(now);
     return true;
+  }
+
+  // Rail rows (one urgent window per agent) and expanded pools (both windows).
+  setLimitsView(now) {
+    this.rows = buildSidebarRows(this.limits, now);
+    this.pools = buildSidebarPools(this.limits, now);
   }
 
   async poll(cx, force = false) {
@@ -109,7 +115,7 @@ export default class Glance {
       if (doc?.limits) {
         this.limits = doc.limits;
         this.limitsAt = doc.at ?? Date.now();
-        this.rows = buildSidebarRows(this.limits, Date.now());
+        this.setLimitsView(Date.now());
         publishLimits(this.limits, this.limitsAt);
       }
     } catch (e) {
@@ -189,24 +195,22 @@ export default class Glance {
     const t = theme();
     const width = sidebarWidth();
     if (width < 160) return this.renderRail(t);
-    return this.renderExpanded(t, width);
+    return this.renderExpanded(t);
   }
 
-  renderExpanded(t, width) {
-    const rows = this.rows;
-    const mono = monoFont();
+  renderExpanded(t) {
+    const pools = this.pools;
     const wrap = v_flex()
       .id("aug-side")
       .size_full()
       .px(14)
       .py(6)
       .justify_center()
-      .gap(4)
       .cursor_pointer()
       .hover((st) => st.bg(t.hover))
       .on_click(() => this.openDialog());
 
-    if (!rows.length) {
+    if (!pools.length) {
       return wrap.child(
         h_flex()
           .items_center()
@@ -224,80 +228,45 @@ export default class Glance {
       );
     }
 
-    const labelW = width < 220 ? 64 : 76;
-    for (const row of rows) {
-      const pctText = `${Math.round(row.pct)}%`;
-      wrap.child(
-        h_flex()
-          .id(`aug-side-row-${row.id}`)
-          .h(14)
-          .gap(width < 220 ? 5 : 8)
-          .items_center()
-          .tooltip(row.tooltip)
-          .on_hover((over, cx) => {
-            if (!over && this.hoverId !== row.id) return;
-            this.hoverId = over ? row.id : null;
-            cx.notify();
-          })
+    const now = Date.now();
+    const list = v_flex().gap(12).py(2);
+    pools.forEach((pool, i) => {
+      const name = h_flex()
+        .h(18)
+        .gap(6)
+        .items_center()
+        .child(agentIcon(pool.agent, 13))
+        .child(
+          div()
+            .flex_1()
+            .min_w(0)
+            .truncate()
+            .text_size(12)
+            .text_color(pool.stale ? t.dim : t.muted)
+            .child(pool.label),
+        );
+      if (i === 0) this.appendControls(t, name);
+      list.child(
+        v_flex()
+          .gap(5)
+          .child(name)
           .child(
             h_flex()
-              .w(labelW)
-              .flex_none()
-              .gap(4)
-              .items_center()
-              .child(agentIcon(row.agent, 12))
-              .child(
-                div()
-                  .text_size(11.5)
-                  .text_color(row.stale ? t.dim : t.muted)
-                  .truncate()
-                  .child(row.label),
-              )
-              .when(row.windowTag !== "7d", (d) =>
-                d.child(div().text_size(9.5).text_color(t.dim).child(row.windowTag)),
-              ),
-          )
-          .child(div().flex_1().min_w(0).child(this.barTrack(t, row, 4, 8)))
-          .child(
-            div()
-              .w(32)
-              .flex_none()
-              .text_right()
-              .font_family(mono)
-              .text_size(11.5)
-              .font_semibold()
-              .text_color(row.stale ? t.dim : t.foreground)
-              .child(pctText),
+              .gap(22)
+              .pl(19)
+              .child(this.windowHalf(t, pool, "5h", pool.short, now))
+              .child(this.windowHalf(t, pool, "7d", pool.week, now)),
           ),
       );
-    }
+    });
+    return wrap.child(list);
+  }
 
-    // Footer: hovered row or most urgent row forecast + working agents count + refresh button
-    const focus =
-      rows.find((r) => r.id === this.hoverId) ??
-      [...rows].sort((a, b) => b.danger - a.danger)[0];
-    const focusColor = focus.stale ? t.dim : focus.level === "ok" ? t.muted : levelColor(focus.level, t);
+  // Pulsing working-agent count (when > 0) and the refresh button, at the end of a name line.
+  appendControls(t, line) {
     const working = agents().filter((a) => a.status === "working").length;
-
-    const footer = h_flex()
-      .id("aug-side-footer")
-      .mt(1)
-      .gap(6)
-      .items_center()
-      .text_size(11)
-      .tooltip(rows.map((r) => r.tooltip).join("\n"))
-      .child(agentIcon(focus.agent, 11))
-      .child(
-        div()
-          .flex_1()
-          .min_w(0)
-          .truncate()
-          .text_color(focusColor)
-          .child(`${focus.windowTag === "5h" ? "5h · " : ""}${focus.words}`),
-      );
-
     if (working > 0) {
-      footer
+      line
         .child(
           div()
             .size(5)
@@ -306,10 +275,51 @@ export default class Glance {
             .bg(t.working)
             .loop("opacity", { from: 0.25, to: 1, period: 1600 }),
         )
-        .child(div().flex_none().text_color(t.muted).child(String(working)));
+        .child(div().flex_none().text_size(11).text_color(t.muted).child(String(working)));
     }
-    footer.child(this.refreshButton(t));
-    return wrap.child(footer);
+    line.child(this.refreshButton(t));
+  }
+
+  // One window of a pool: "5h  25%      2h 27m" header over a bar with an even-pace tick.
+  windowHalf(t, pool, tag, ev, now) {
+    const mono = monoFont();
+    const color = !ev ? t.dim : pool.stale ? t.dim : levelColor(ev.level, t);
+    const bar = ev
+      ? this.barTrack(t, { ...ev, stale: pool.stale }, 5, 9)
+      : div().w_full().h(5).flex_none().rounded(2.5).bg(t.hover);
+    return v_flex()
+      .id(`aug-side-${pool.id}-${tag}`)
+      .flex_1()
+      .min_w(0)
+      .gap(5)
+      .tooltip(windowTooltip(pool.label, tag, ev, now))
+      .child(
+        h_flex()
+          .h(15)
+          .gap(6)
+          .items_center()
+          .child(div().flex_none().text_size(10.5).text_color(t.dim).child(tag))
+          .child(
+            div()
+              .flex_none()
+              .font_family(mono)
+              .text_size(12)
+              .font_semibold()
+              .text_color(color)
+              .child(ev ? `${Math.round(ev.pct)}%` : "—"),
+          )
+          .child(div().flex_1())
+          .child(
+            div()
+              .min_w(0)
+              .truncate()
+              .font_family(mono)
+              .text_size(10.5)
+              .text_color(t.dim)
+              .child(fmtResetShort(ev?.resets, now)),
+          ),
+      )
+      .child(bar);
   }
 
   renderRail(t) {
