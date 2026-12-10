@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Fork session",
+  "overlay": { "kind": "dialog", "width": 260, "height": 56 },
+  "palette": [
+    { "title": "Fork agent session into a new tab", "command": "mod.open", "args": { "name": "fork-session" }, "words": "fork claude codex resume duplicate" }
+  ]
+}
