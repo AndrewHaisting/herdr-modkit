@@ -12,7 +12,11 @@ import {
   classifyChange, looksLikeSpec, parseSpec, opCounts, parseTasks, toggleTaskLine,
   anchorComment, reviewMessage, relToRepo,
 } from "./parse.js";
-import { diskStage, liveStage } from "./stage.js";
+import { diskStage, liveStage, CHANGE_LABEL } from "./stage.js";
+import {
+  parseWorktrees, isLinkedWorktree, baseLabel, branchLine, keepOpenspecDirs,
+  statusPaths, touchedChanges, requirementCount, archiveDate, orderChanges,
+} from "./project.js";
 
 const MOD = "cellar-openspec-gui";
 const OPS = {
@@ -33,6 +37,11 @@ const STAGE_COLORS = {
 
 // "#rrggbb" + alpha, for tints. Leaves other color forms alone.
 const tint = (c, a) => (typeof c === "string" && /^#[0-9a-f]{6}$/i.test(c) ? c + a : c);
+const inside = (p, dir) => p === dir || p.startsWith(dir + "/");
+const lines = (s) => String(s ?? "").split("\n").filter(Boolean);
+
+// In-progress badge colours, by badge word; an agent's badge uses `working`.
+const BADGE_COLORS = { uncommitted: (t) => t.ansi3, "on branch": (t) => t.ansi4 };
 
 export default class OpenSpecViewer extends View {
   init(_p, cx) {
@@ -56,6 +65,11 @@ export default class OpenSpecViewer extends View {
     this.watchGen = 0;
     this.watch = null;
     this.seenNonce = shared(`${MOD}.request`)?.nonce ?? null;
+    this.project = null;        // the repo the navigator shows, see loadProject()
+    this.projectLoading = null; // start folder being loaded
+    this.projectGen = 0;
+    this.projectWatches = [];
+    this.showArchived = false;  // the navigator's archive is unfolded
 
     this.composer = TextareaState.new({ placeholder: "Comment on the selection…", rows: 2 });
     this.composer.set_auto_grow(2, 6);
@@ -82,6 +96,7 @@ export default class OpenSpecViewer extends View {
 
   close() {
     this.watch?.cancel();
+    this.projectWatches.forEach((w) => w.cancel());
     this.composer.release();
   }
 
@@ -111,7 +126,7 @@ export default class OpenSpecViewer extends View {
   }
 
   /** Panel only: when the focused tab or its folder changes, find its repo.
-   *  A different repo shows what was last open there, else its picker. */
+   *  A different repo shows what was last open there, else its navigator. */
   followFocus(cx) {
     const f = focused();
     if (!f?.tab) return;
@@ -128,18 +143,16 @@ export default class OpenSpecViewer extends View {
       const root = r?.code === 0 ? r.stdout.trim() : cwd;
       if (root === this.repoRoot) return;
       this.repoRoot = root;
-      this.pickerRoot = root;
       this.target = null; // don't carry the old repo's terminal or line over
       this.open(this.savedTargets()[root] ?? null, cx);
       cx.notify();
     });
   }
 
-  /** Shows a target ({path, change, terminal, line}); null shows the picker. */
+  /** Shows a target ({path, change, terminal, line}); null shows the navigator. */
   open(target, cx, keepView) {
     const prev = this.target;
     this.watch?.cancel();
-    if (!target && prev && !this.follow) this.pickerRoot = openspecRootOf(prev.change ?? prev.path) ?? this.pickerRoot;
     this.target = target ? { ...prev, ...target, change: target.change ?? changeDirOf(target.path ?? "") } : null;
     if (this.target && prev && this.target.terminal == null) this.target.terminal = prev.terminal;
     this.saveTarget();
@@ -175,7 +188,7 @@ export default class OpenSpecViewer extends View {
 
   watchDir() {
     const t = this.target;
-    if (!t) return this.pickerRoot ? `${this.pickerRoot}/openspec/changes` : null;
+    if (!t) return null; // the navigator has its own watches, see projectLoop()
     return t.change ?? dirname(t.path);
   }
 
@@ -184,7 +197,7 @@ export default class OpenSpecViewer extends View {
   async load() {
     try {
       const t = this.target;
-      if (!t) return await this.loadPicker();
+      if (!t) { this.data = null; this.fingerprint = null; this.error = null; return; }
       if (t.change) {
         const r = await exec("find", [t.change, "-type", "f", "(", "-name", "*.md", "-o", "-name", "*.markdown", ")"]);
         const paths = r.stdout.split("\n").filter(Boolean).sort();
@@ -206,24 +219,138 @@ export default class OpenSpecViewer extends View {
     }
   }
 
-  async loadPicker() {
-    if (!this.pickerRoot) {
-      const tab = this.tabId;
-      const cwd = panes().find((p) => p.tab === tab && p.cwd)?.cwd ?? focused()?.cwd ?? null;
-      if (cwd) {
-        const r = await exec("git", ["rev-parse", "--show-toplevel"], { cwd }).catch(() => null);
-        this.pickerRoot = r?.code === 0 ? r.stdout.trim() : cwd;
+  // ---- the project (navigator) ---------------------------------------------
+
+  /** A folder in the repo the viewer is about: the panel's repo; else the
+   *  open target's; else the one already shown; else the tab's terminal's. */
+  projectStart() {
+    if (this.follow) return this.repoRoot;
+    const t = this.target;
+    return (t ? openspecRootOf(t.change ?? t.path) : null) ?? this.project?.root
+      ?? panes().find((p) => p.tab === this.tabId && p.cwd)?.cwd ?? focused()?.cwd ?? null;
+  }
+
+  /** Loads the project when the repo changes, then keeps it live. */
+  ensureProject(cx) {
+    const start = this.projectStart();
+    if (!start) return;
+    const root = this.project?.root;
+    if (root && inside(start, root)) return;
+    if (start === this.projectLoading) return;
+    this.projectLoading = start;
+    const gen = ++this.projectGen;
+    this.projectWatches.forEach((w) => w.cancel());
+    this.projectWatches = [];
+    this.showArchived = false;
+    cx.spawn(async (cx) => {
+      let p = null;
+      try { p = await this.loadProject(start); } catch (e) { p = null; }
+      if (gen !== this.projectGen) return;
+      this.project = p ?? { root: start, folder: basename(start), branch: "", base: "main", linked: false, osRoots: [], active: [], archived: [], specs: [], fingerprint: "" };
+      this.projectLoading = null;
+      cx.notify();
+      this.projectLoop(gen, start, cx);
+    });
+  }
+
+  /** Watches every OpenSpec folder of the project; reloads on a change and
+   *  redraws only when what's shown differs. */
+  async projectLoop(gen, start, cx) {
+    for (;;) {
+      const dirs = this.project?.osRoots ?? [];
+      if (!dirs.length) return;
+      let ws;
+      try { ws = dirs.map((d) => watchFolder(d)); } catch { return; }
+      this.projectWatches = ws;
+      try { await Promise.race(ws); } catch { return; }
+      ws.forEach((w) => w.cancel());
+      if (gen !== this.projectGen) return;
+      const next = await this.loadProject(start).catch(() => null);
+      if (gen !== this.projectGen) return;
+      if (next && next.fingerprint !== this.project?.fingerprint) { this.project = next; cx.notify(); }
+    }
+  }
+
+  async git(cwd, args) {
+    const r = await exec("git", args, { cwd }).catch(() => null);
+    // Only the end: `git status --porcelain` lines start with a space.
+    return { ok: r?.code === 0, out: (r?.stdout ?? "").trimEnd() };
+  }
+
+  /** {root, folder, branch, base, linked, osRoots, active, archived, specs,
+   *  fingerprint} for the repo holding `start`. Rules live in project.js. */
+  async loadProject(start) {
+    const top = await this.git(start, ["rev-parse", "--show-toplevel"]);
+    const root = top.ok ? top.out : start;
+    const [br, wt, head] = await Promise.all([
+      this.git(root, ["branch", "--show-current"]),
+      this.git(root, ["worktree", "list", "--porcelain"]),
+      this.git(root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]),
+    ]);
+    const worktrees = wt.ok ? parseWorktrees(wt.out) : [];
+    const branch = br.out || "(detached)";
+    const base = baseLabel(head.ok ? head.out : "");
+    const linked = isLinkedWorktree(root, worktrees);
+
+    const f = await exec("find", [root, "-maxdepth", "4", "-type", "d", "-name", "openspec", "-not", "-path", "*/node_modules/*"]).catch(() => null);
+    const osRoots = keepOpenspecDirs(root, lines(f?.stdout), worktrees.map((w) => w.path));
+
+    const uncommitted = [];
+    const onBranch = [];
+    for (const os of osRoots) {
+      const [st, diff] = await Promise.all([
+        this.git(root, ["status", "--porcelain", "-uall", "--", os]),
+        this.git(root, ["diff", "--name-only", `${base}...HEAD`, "--", os]),
+      ]);
+      uncommitted.push(...statusPaths(st.out));
+      onBranch.push(...lines(diff.out));
+    }
+    const touched = touchedChanges(root, { uncommitted, onBranch });
+
+    const active = [];
+    const archived = [];
+    const specs = [];
+    for (const os of osRoots) {
+      const d = await exec("find", [`${os}/changes`, "-mindepth", "1", "-maxdepth", "2", "-type", "d"]).catch(() => null);
+      const dirs = [...new Set(lines(d?.stdout).map((x) => changeDirOf(x)).filter(Boolean))].sort();
+      for (const dir of dirs) {
+        if (isArchived(dir)) { archived.push({ dir, name: changeName(dir), date: archiveDate(dir) }); continue; }
+        const r = await exec("find", [dir, "-type", "f", "(", "-name", "*.md", "-o", "-name", "*.markdown", ")"]).catch(() => null);
+        const files = [];
+        for (const path of lines(r?.stdout).sort()) files.push({ path, text: (await readTextFile(path)) ?? "" });
+        const c = classifyChange(dir, files);
+        const stage = diskStage(dir, c, c.tasks ? parseTasks(c.tasks.text) : null);
+        active.push({ dir, name: changeName(dir), stage, why: touched.get(dir) ?? [] });
+      }
+      const s = await exec("find", [`${os}/specs`, "-mindepth", "2", "-maxdepth", "2", "-name", "spec.md"]).catch(() => null);
+      for (const path of lines(s?.stdout).sort()) {
+        const text = (await readTextFile(path)) ?? "";
+        specs.push({ path, cap: basename(dirname(path)), reqs: requirementCount(parseSpec(text)) });
       }
     }
-    const root = this.pickerRoot;
-    this.data = { kind: "picker", root, active: [], archived: [] };
-    if (!root) return;
-    const r = await exec("find", [`${root}/openspec/changes`, "-mindepth", "1", "-maxdepth", "2", "-type", "d"]).catch(() => null);
-    const dirs = (r?.stdout ?? "").split("\n").filter(Boolean).map((d) => changeDirOf(d)).filter(Boolean);
-    const uniq = [...new Set(dirs)].sort();
-    this.data.active = uniq.filter((d) => !isArchived(d));
-    this.data.archived = uniq.filter((d) => isArchived(d)).reverse();
-    this.fingerprint = uniq.join("\n");
+    archived.sort((a, b) => b.dir.split("/").pop().localeCompare(a.dir.split("/").pop()));
+
+    const fingerprint = JSON.stringify([branch, base, linked, osRoots,
+      active.map((c) => [c.dir, c.stage.id, c.stage.done, c.stage.total, c.why]),
+      archived.map((c) => c.dir), specs.map((x) => [x.path, x.reqs])]);
+    return { root, folder: basename(root), branch, base, linked, osRoots, active, archived, specs, fingerprint };
+  }
+
+  /** At render time, since labels change without file events: change name →
+   *  "Claude: applying", for terminals in this repo naming a change. */
+  agentBadges() {
+    const out = new Map();
+    const root = this.project?.root;
+    if (!root) return out;
+    for (const term of terminals()) {
+      if (!term.cwd || !inside(term.cwd, root)) continue;
+      const want = term.labels?.[CHANGE_LABEL];
+      const live = want ? liveStage(term.labels, want) : null;
+      if (!live || out.has(want)) continue;
+      const name = agents().find((a) => a.address === term.address)?.program?.name ?? "Agent";
+      out.set(want, `${name.split(/\s+/)[0]}: ${live.word}`);
+    }
+    return out;
   }
 
   // ---- comments -----------------------------------------------------------
@@ -318,9 +445,12 @@ export default class OpenSpecViewer extends View {
     const fs = Number(settings().ui_font_size ?? 13);
     this.fs = fs;
     if (this.follow && !checking()) this.followFocus(cx);
-    const root = v_flex().id("osv").size_full().min_h(0).bg(t.surface).text_color(t.foreground).text_size(fs);
-    if (!this.target) return root.child(this.header(t)).child(this.body(t, () => this.picker(t)));
+    if (!checking()) this.ensureProject(cx);
+    const root = v_flex().id("osv").size_full().min_h(0).bg(t.surface).text_color(t.foreground).text_size(fs)
+      .when(Boolean(this.project), (el) => el.child(this.branchHeader(t)));
+    if (!this.target) return root.child(this.navigator(t));
     return root
+      .child(this.backBar(t))
       .child(this.header(t))
       .child(this.body(t, () => this.content(t)))
       .when(this.showComments && this.comments().length > 0, (el) => el.child(this.drawer(t)))
@@ -356,11 +486,11 @@ export default class OpenSpecViewer extends View {
   header(t) {
     const d = this.data;
     const tg = this.target;
-    const comments = tg ? this.comments() : [];
-    const title = !tg ? "OpenSpec" : tg.change ? changeName(tg.change) : basename(tg.path);
-    const sub = !tg ? (this.pickerRoot ?? "") : relToRepo(tg.change ?? tg.path);
-    const kind = !tg || tg.change ? "OPENSPEC" : looksLikeSpec(d?.file?.text ?? "") ? "SPEC" : "MARKDOWN";
-    const isChange = Boolean(tg?.change && d?.kind === "change");
+    const comments = this.comments();
+    const title = tg.change ? changeName(tg.change) : basename(tg.path);
+    const sub = relToRepo(tg.change ?? tg.path);
+    const kind = looksLikeSpec(d?.file?.text ?? "") ? "SPEC" : "MARKDOWN";
+    const isChange = Boolean(tg.change && d?.kind === "change");
     const stage = isChange ? diskStage(tg.change, d, d.tasksDoc) : null;
     const live = isChange ? this.liveAgentStage() : null;
 
@@ -369,14 +499,9 @@ export default class OpenSpecViewer extends View {
     const top = h_flex().items_center().gap(8)
       .child(stage ? this.pill(t, stage.label.toUpperCase(), STAGE_COLORS[stage.id](t)) : this.pill(t, kind, t.accent))
       .child(div().flex_1().min_w(0).truncate().text_size(this.fs + 2).font_semibold().child(title))
-      .when(Boolean(tg), (el) => el
-        .child(this.button(t, "osv-comments", comments.length ? `Comments ${comments.length}` : "Comments",
-          (_e, cx) => { this.showComments = !this.showComments; cx.notify(); },
-          { disabled: !comments.length, tooltip: "Select text in the document to comment on it" }))
-        .child(this.button(t, "osv-changes", "Changes", (_e, cx) => { this.open(null, cx); cx.notify(); },
-          { tooltip: "Pick another change in this repo" }))
-        .child(this.button(t, "osv-reveal", "Reveal", () => exec("open", ["-R", tg.path ?? tg.change]),
-          { tooltip: "Show in Finder" })));
+      .child(this.button(t, "osv-comments", comments.length ? `Comments ${comments.length}` : "Comments",
+        (_e, cx) => { this.showComments = !this.showComments; cx.notify(); },
+        { disabled: !comments.length, tooltip: "Select text in the document to comment on it" }));
 
     const head = v_flex().px(18).pt(12).gap(6).border_b_1().border_color(t.border).bg(t.chrome)
       .child(top)
@@ -614,25 +739,98 @@ export default class OpenSpecViewer extends View {
         .child(this.md(t, `t:line:${it.line}`, "tasks.md", it.text, { color: it.done ? t.muted : t.foreground })));
   }
 
-  // ---- picker -------------------------------------------------------------
+  // ---- navigator ----------------------------------------------------------
 
-  picker(t) {
-    const d = this.data;
-    if (!d.root) return [div().text_color(t.muted).child("Open this beside a terminal in a repo that uses OpenSpec, or Cmd-click a change in an agent's output.")];
-    const row = (dir) => h_flex().id(`osv-pick-${dir}`).items_center().gap(8).px(12).py(8).rounded(8).cursor_pointer()
-      .hover((s) => s.bg(t.hover))
-      .on_click((_e, cx) => { this.open({ path: dir, change: dir }, cx); cx.notify(); })
-      .child(div().flex_1().min_w(0).truncate().font_medium().child(changeName(dir)))
-      .child(div().text_size(this.fs - 2).text_color(t.dim).child(isArchived(dir) ? basename(dir).slice(0, 10) : ""));
-    const out = [];
-    out.push(div().text_size(this.fs - 1).font_bold().text_color(t.muted).child("ACTIVE CHANGES"));
-    if (!d.active.length) out.push(div().px(12).text_color(t.dim).child("None in this repo."));
-    out.push(v_flex().children(d.active.map(row)));
-    if (d.archived.length) {
-      out.push(div().pt(10).text_size(this.fs - 1).font_bold().text_color(t.muted).child("ARCHIVED"));
-      out.push(v_flex().children(d.archived.map(row)));
+  /** `⑂ branch compared to base` over the repo folder, on every screen. */
+  branchHeader(t) {
+    const p = this.project;
+    const line = branchLine(p);
+    return v_flex().gap(1).px(18).py(8).border_b_1().border_color(t.border).bg(t.chrome)
+      .child(h_flex().items_center().gap(6).min_w(0)
+        .child(div().flex_shrink_0().text_color(t.accent).child(line.mark))
+        .child(div().min_w(0).truncate().font_semibold().child(line.branch))
+        .when(Boolean(line.base), (el) => el
+          .child(div().flex_shrink_0().text_color(t.dim).child("compared to"))
+          .child(div().flex_shrink_0().font_semibold().text_color(t.muted).child(line.base ?? ""))))
+      .child(div().truncate().text_size(this.fs - 2).text_color(t.dim)
+        .child(`${p.folder}${p.linked ? " · linked worktree" : ""}`));
+  }
+
+  /** Above a change or file: the way back to the navigator. */
+  backBar(t) {
+    return h_flex().id("osv-back").px(18).py(5).cursor_pointer().bg(t.chrome)
+      .border_b_1().border_color(t.border)
+      .text_size(this.fs - 1.5).text_color(t.accent).hover((s) => s.text_color(t.foreground))
+      .on_click((_e, cx) => { this.open(null, cx); cx.notify(); })
+      .child("‹ Project");
+  }
+
+  navigator(t) {
+    const p = this.project;
+    const scroll = (children) => v_flex().id("osv-scroll").flex_1().min_h(0).overflow_y_scrollbar().track_scroll(this.scroll)
+      .child(v_flex().w_full().px(14).pt(12).pb(28).gap(4).children(children));
+    if (!p) {
+      const text = this.projectStart() ? "Loading…"
+        : "Open this beside a terminal in a repo that uses OpenSpec, or Cmd-click a change in an agent's output.";
+      return scroll([div().px(4).text_color(t.dim).child(text)]);
     }
-    return out;
+    if (!p.osRoots.length) return scroll([div().px(4).text_color(t.dim).child("No openspec/ folder in this repo.")]);
+
+    const out = [];
+    const agentsBy = this.agentBadges();
+    const badgesOf = (c) => [...c.why, ...(agentsBy.has(c.name) ? [agentsBy.get(c.name)] : [])];
+    const changes = orderChanges(p.active, (c) => badgesOf(c).length > 0);
+    if (changes.length) {
+      out.push(v_flex().gap(2).p(8).rounded(10).border_1().border_color(t.accent).bg(t.raised)
+        .child(h_flex().items_center().gap(6).px(4).pb(2)
+          .child(div().text_size(this.fs - 1.5).font_bold().child("CHANGES"))
+          .child(div().text_size(this.fs - 1.5).font_bold().text_color(t.accent).child(String(changes.length))))
+        .children(changes.map((c) => this.navRow(t, `osv-c-${c.dir}`, c.name, () => this.changeTarget(c.dir), [
+          ...badgesOf(c).map((b) => this.pill(t, b, BADGE_COLORS[b]?.(t) ?? t.working)),
+          this.pill(t, c.stage.label.toUpperCase(), STAGE_COLORS[c.stage.id](t)),
+        ]))));
+    } else {
+      out.push(this.navLabel(t, "CHANGES", 0));
+      out.push(div().px(10).text_color(t.dim).child("No active changes."));
+    }
+
+    out.push(this.navLabel(t, "SPECS", p.specs.length));
+    for (const sp of p.specs) {
+      out.push(this.navRow(t, `osv-s-${sp.path}`, sp.cap, () => ({ path: sp.path, change: null, line: undefined }),
+        [div().text_size(this.fs - 2).text_color(t.dim).child(`${sp.reqs} req`)]));
+    }
+
+    if (p.archived.length) {
+      out.push(h_flex().id("osv-archived").items_center().gap(6).pt(10).px(4).cursor_pointer()
+        .text_size(this.fs - 2).font_bold().text_color(t.muted).hover((s) => s.text_color(t.foreground))
+        .on_click((_e, cx) => { this.showArchived = !this.showArchived; cx.notify(); })
+        .child(`${this.showArchived ? "▾" : "▸"} ARCHIVED`)
+        .child(div().font_normal().text_color(t.dim).child(String(p.archived.length))));
+      if (this.showArchived) {
+        for (const c of p.archived) {
+          out.push(this.navRow(t, `osv-x-${c.dir}`, c.name, () => this.changeTarget(c.dir),
+            [div().text_size(this.fs - 2).text_color(t.dim).child(c.date)]));
+        }
+      }
+    }
+    return scroll(out);
+  }
+
+  changeTarget(dir) { return { path: dir, change: dir, line: undefined }; }
+
+  navLabel(t, text, count) {
+    return h_flex().items_center().gap(6).pt(10).px(4)
+      .child(div().text_size(this.fs - 2).font_bold().text_color(t.muted).child(text))
+      .child(div().text_size(this.fs - 2).text_color(t.dim).child(String(count)));
+  }
+
+  /** A clickable row: name on the left, `right` (badges, pills, counts) after. */
+  navRow(t, id, name, target, right) {
+    return h_flex().id(id).items_center().gap(8).px(10).py(6).rounded(7).cursor_pointer()
+      .hover((s) => s.bg(t.hover))
+      .on_click((_e, cx) => { const tg = target(); this.open(tg, cx); cx.notify(); })
+      .child(div().flex_1().min_w(0).truncate().font_medium().child(name))
+      .child(h_flex().flex_shrink_0().items_center().gap(4).children(right));
   }
 
   // ---- review -------------------------------------------------------------
