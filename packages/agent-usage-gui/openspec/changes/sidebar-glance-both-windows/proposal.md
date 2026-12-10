@@ -22,10 +22,8 @@ None.
 
 ### Modified Capabilities
 
-- `usage-ui`: "Sidebar expanded layout" changes from rows + footer to per-pool name line + side-by-side 5h/7d windows.
+- `usage-ui`: "Sidebar expanded layout" (rows + footer) is removed and replaced by "Sidebar expanded pool layout", "Sidebar window details", and "Sidebar expanded controls".
 - `quota-pace`: adds a requirement for sidebar pools with both windows evaluated; "Sidebar urgent window selection" now applies to the collapsed rail only.
-
-These capabilities are defined by the unarchived baseline change `spec-v0-agent-usage-gui`, so `openspec/specs/` is still empty. This change's deltas are written against that baseline.
 
 ## Impact
 

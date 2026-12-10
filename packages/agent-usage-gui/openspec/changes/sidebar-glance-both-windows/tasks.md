@@ -16,5 +16,5 @@
 
 ## Workflow follow-up
 
-- Archive this change as the last commit of the PR once the human agrees it is done. Archiving needs the baseline change `spec-v0-agent-usage-gui` archived first, since this change's MODIFIED deltas target requirements that baseline adds.
+- Archive this change as the last commit of the PR once the human agrees it is done.
 - After merge, restore the live setup from the prototype: point the `agent-usage-gui` block in `~/.config/herdr-app/layouts/andy.json` back at `agent-usage-gui` with a height that fits (about 136px for two pools), then delete `~/.config/herdr-app/mods/agent-usage-gui-proto/`.
