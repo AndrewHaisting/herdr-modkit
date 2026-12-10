@@ -364,10 +364,11 @@ export default class OpenSpecViewer extends View {
     const stage = isChange ? diskStage(tg.change, d, d.tasksDoc) : null;
     const live = isChange ? this.liveAgentStage() : null;
 
+    // A change's stage pill stands in for the kind pill: it already says
+    // OpenSpec, and narrow panes have no room for both beside the title.
     const top = h_flex().items_center().gap(8)
-      .child(this.pill(t, kind, t.accent))
+      .child(stage ? this.pill(t, stage.label.toUpperCase(), STAGE_COLORS[stage.id](t)) : this.pill(t, kind, t.accent))
       .child(div().flex_1().min_w(0).truncate().text_size(this.fs + 2).font_semibold().child(title))
-      .when(Boolean(stage), (el) => el.child(this.pill(t, stage.label.toUpperCase(), STAGE_COLORS[stage.id](t))))
       .when(Boolean(tg), (el) => el
         .child(this.button(t, "osv-comments", comments.length ? `Comments ${comments.length}` : "Comments",
           (_e, cx) => { this.showComments = !this.showComments; cx.notify(); },
