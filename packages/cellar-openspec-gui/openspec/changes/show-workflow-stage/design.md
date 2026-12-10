@@ -45,7 +45,7 @@ Nothing fires when a skill finishes, and a turn is how long the workflow is actu
 Skill arguments are free text. Checking each word against `openspec/changes/<word>/` avoids treating "add dark mode" as a change name. The OpenSpec root is found by walking up from the hook's `cwd` to the first folder containing `openspec/`. When nothing matches, `openspec.change` is removed so a stale value can't pin the live stage to the wrong change.
 
 **Header layout.**
-The stage pill replaces the existing `ARCHIVED` pill in the same place, with colours: Drafting muted, Ready accent, Applying accent, Implemented green, Archived muted. The live stage sits in the subtitle row as "<agent> · applying", in the `working` theme colour, with a pulsing dot. Applying already shows its count in the progress bar, so the pill says just "APPLYING".
+For a change, the stage pill takes the place of the `OPENSPEC` kind pill, left of the title, and the old `ARCHIVED` pill goes. (In testing, a second pill beside the title squeezed the change name away in a half-width pane.) Colours: Drafting muted, Ready accent, Applying accent, Implemented green, Archived muted. The live stage sits in the subtitle row as "<agent> · applying", in the `working` theme colour, with a pulsing dot. Applying already shows its count in the progress bar, so the pill says just "APPLYING".
 
 ## Risks / Trade-offs
 
