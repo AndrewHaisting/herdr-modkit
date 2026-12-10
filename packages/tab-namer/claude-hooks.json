@@ -1,0 +1,5 @@
+{
+  "Stop": [
+    { "hooks": [{ "type": "command", "command": "\"{pkg}/hooks/tab-namer.sh\"", "timeout": 10 }] }
+  ]
+}
