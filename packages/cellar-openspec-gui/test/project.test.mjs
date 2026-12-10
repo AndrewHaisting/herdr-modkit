@@ -3,6 +3,52 @@ import assert from "node:assert/strict";
 import * as P from "../mods/cellar-openspec-gui/project.js";
 import { parseSpec } from "../mods/cellar-openspec-gui/parse.js";
 
+// ---- focus & project matching ----
+assert.deepEqual(P.focusLocation({ tab: "t1", pane: "p1", cwd: "/w/app" }, [], []), { tab: "t1", cwd: "/w/app" });
+// Empty or missing focused cwd falls back to focused pane, another pane in the tab, then the active space's folder.
+assert.deepEqual(
+  P.focusLocation({ tab: "t1", pane: "p1", cwd: "" }, [{ pane: "p1", tab: "t1", cwd: "/w/pane" }], []),
+  { tab: "t1", cwd: "/w/pane" },
+);
+assert.deepEqual(
+  P.focusLocation({ tab: "t1", pane: "p2", cwd: null }, [{ pane: "p1", tab: "t1", cwd: "/w/sibling" }, { pane: "p2", tab: "t1", cwd: null }], []),
+  { tab: "t1", cwd: "/w/sibling" },
+);
+assert.deepEqual(
+  P.focusLocation({ tab: "t1", pane: null, cwd: null }, [], [{ active: true, folder: "/w/space", tabs: [{ id: "t1", active: true }] }]),
+  { tab: "t1", cwd: "/w/space" },
+);
+assert.deepEqual(
+  P.focusLocation(null, [], [{ active: true, folder: "/w/space", tabs: [{ id: "t2", active: true }] }]),
+  { tab: "t2", cwd: "/w/space" },
+);
+// Stale focused() pointing at an inactive space falls back to the active space's tab and panes.
+assert.deepEqual(
+  P.focusLocation(
+    { space: "sp-old", tab: "t-old", pane: "p-old", cwd: "/w/old" },
+    [{ pane: "p-old", tab: "t-old", cwd: "/w/old" }, { pane: "p-new", tab: "t-new", cwd: "/w/new" }],
+    [{ id: "sp-old", active: false, folder: "/w/old", tabs: [{ id: "t-old", active: true }] },
+     { id: "sp-new", active: true, folder: "/w/new-space", tabs: [{ id: "t-new", active: true }] }],
+  ),
+  { tab: "t-new", cwd: "/w/new" },
+);
+assert.equal(P.focusLocation(null, [], []), null);
+
+// Saved target validation: reject cross-repo targets.
+assert.equal(P.targetInRoot({ path: "/w/app/openspec/specs/a/spec.md", change: null }, "/w/app"), true);
+assert.equal(P.targetInRoot({ path: "/w/other/openspec/specs/a/spec.md", change: null }, "/w/app"), false);
+assert.equal(P.targetInRoot({ path: "/w/app-two/openspec/specs/a/spec.md", change: null }, "/w/app"), false);
+assert.equal(P.targetInRoot(null, "/w/app"), false);
+
+// Exact root or original start folder matches, but a nested repo or linked worktree must reload.
+assert.equal(P.matchesProject({ root: "/w/repos", start: "/w/repos" }, "/w/repos"), true);
+assert.equal(P.matchesProject({ root: "/w/repos", start: "/w/repos" }, "/w/repos/app"), false);
+assert.equal(P.matchesProject({ root: "/w/app", start: "/w/app" }, "/w/app/.claude/worktrees/x"), false);
+assert.equal(P.matchesProject({ root: "/w/app", start: "/w/app/packages/ui" }, "/w/app/packages/ui"), true);
+assert.equal(P.matchesProject({ root: "/w/app", start: "/w/app/packages/ui" }, "/w/app"), true);
+assert.equal(P.matchesProject({ root: "/w/app", start: "/w/app/packages/ui" }, "/w/app/.claude/worktrees/x/packages/ui"), false);
+assert.equal(P.matchesProject(null, "/w/app"), false);
+
 // ---- worktrees ----
 const wts = P.parseWorktrees(`worktree /w/app
 HEAD 1111
