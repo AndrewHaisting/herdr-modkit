@@ -254,6 +254,65 @@ export function buildSidebarRows(limits, now) {
   return rows;
 }
 
+/** Short reset label for the sidebar: countdown under 24h, else weekday + clock; "—" when unknown. */
+export function fmtResetShort(resets, now) {
+  if (!Number.isFinite(resets) || resets <= now) return "—";
+  const left = resets - now;
+  if (left < DAY_MS) return fmtDuration(left);
+  return `${WEEKDAYS_SHORT[new Date(resets).getDay()]} ${fmtClock(resets)}`;
+}
+
+/** Tooltip for one sidebar window: "Claude 7d · 25% used · even pace 18% · ~38% at reset · resets 21:00". */
+export function windowTooltip(label, tag, ev, now) {
+  if (!ev) return `${label} ${tag} · no data`;
+  const parts = [`${label} ${tag}`, `${Math.round(ev.pct)}% used`];
+  if (ev.evenPct !== null) parts.push(`even pace ${Math.round(ev.evenPct)}%`);
+  if (ev.projected !== null && ev.pct < 100) parts.push(`~${Math.round(ev.projected)}% at reset`);
+  if (ev.resets) {
+    const day = ev.resets - now < DAY_MS ? "" : `${WEEKDAYS_SHORT[new Date(ev.resets).getDay()]} `;
+    parts.push(`resets ${day}${fmtClock(ev.resets)}`);
+  }
+  return parts.join(" · ");
+}
+
+/**
+ * Builds the expanded sidebar pools: one per agent quota pool, with both the short (5h) and
+ * weekly windows evaluated (or null). Same order, ids, 3P visibility and stale rules as
+ * buildSidebarRows.
+ */
+export function buildSidebarPools(limits, now) {
+  if (!limits || typeof limits !== "object") return [];
+  const STALE_MS = 6 * HOUR_MS;
+  const ev = (w, ms) => (w ? evaluateLimit(w.pct, w.resets, ms, now) : null);
+  const old = (at) => Number.isFinite(at) && now - at > STALE_MS;
+  const pools = [];
+  const push = (id, agent, label, short, week, stale) => {
+    if (!short && !week) return;
+    pools.push({ id, agent, label, short, week, stale });
+  };
+
+  if (limits.claude) {
+    const c = limits.claude;
+    push("claude", "claude", "Claude", ev(c.fiveHour, FIVE_HOUR_MS), ev(c.week, WEEK_MS), old(c.at));
+  }
+  if (limits.codex) {
+    const x = limits.codex;
+    push("codex", "codex", "Codex", ev(x.short, x.short?.windowMs || FIVE_HOUR_MS), ev(x.week, WEEK_MS), false);
+  }
+  const agy = limits.antigravity;
+  if (agy?.gemini) {
+    const g = agy.gemini;
+    push("agy-gemini", "antigravity", "AGY", ev(g.fiveHour, FIVE_HOUR_MS), ev(g.week, WEEK_MS), Boolean(agy.staleError) || old(agy.at));
+  }
+  if (agy?.thirdParty) {
+    const tp = agy.thirdParty;
+    if ((tp.week?.pct ?? 0) > 0 || (tp.fiveHour?.pct ?? 0) > 0) {
+      push("agy-3p", "antigravity", "AGY 3P", ev(tp.fiveHour, FIVE_HOUR_MS), ev(tp.week, WEEK_MS), Boolean(agy.staleError));
+    }
+  }
+  return pools;
+}
+
 /**
  * Builds the full list of limit rulers for the dialog view.
  * Always includes Antigravity Gemini; includes Antigravity 3P in dialog when present
