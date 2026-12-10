@@ -25,7 +25,7 @@ The first time Herdr sees the mod, it adds the link handler to your personal lay
 ## Use
 
 - Cmd-click a path like `openspec/changes/add-thing/tasks.md` in a terminal.
-- Or open the command palette and run **OpenSpec viewer** to pick from the repo's changes.
+- Or open the command palette and run **OpenSpec viewer**. With nothing open, it shows the project: your branch compared to the base, the active changes (the ones you're working on first, with `uncommitted`, `on branch` or agent badges), the specs and the archive. Click one to open it, and **‹ Project** to come back. It finds `openspec/` folders anywhere in the repo, up to four levels down.
 
 ### As a side panel
 
@@ -67,6 +67,7 @@ herdr-app check ~/.config/herdr-app/mods/cellar-openspec-gui
 node test/parse.test.mjs
 node test/stage.test.mjs
 node test/link-patterns.test.mjs
+node test/project.test.mjs
 ```
 
 `RECIPE.md` describes the mod closely enough to rebuild it from scratch. The mod's own specs live in `openspec/`.
