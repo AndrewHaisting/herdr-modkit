@@ -56,7 +56,7 @@ The stage pill works on its own. To also see when Claude Code is running an Open
 
 When an OpenSpec skill or slash command starts, the hook sets `openspec.stage` (and `openspec.change`, when the arguments name a change) on the agent's terminal with `hc label`. It removes them when the turn ends, or when you send a prompt that isn't an OpenSpec command. Outside Herdr it does nothing. It never prints anything or blocks the agent.
 
-`./cellar install` never touches Claude Code settings. To turn the live stage off, remove these entries.
+`./cellar install cellar-openspec-gui` doesn't add these hooks. To turn the live stage off, remove these entries.
 
 ## Develop
 

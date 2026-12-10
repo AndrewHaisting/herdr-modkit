@@ -7,11 +7,15 @@ set -e
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 MODS="${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods"
+SETTINGS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
 
 die() { echo "cellar: $*" >&2; exit 1; }
 
+# A package has a Herdr mod (mods/<id>/), Claude Code hooks (claude-hooks.json), or both.
+is_pkg() { [ -d "$1/mods" ] || [ -f "$1/claude-hooks.json" ]; }
+
 pkg_dir() {
-  [ -n "$1" ] && [ -d "$ROOT/packages/$1/mods" ] || die "no package named '$1' (try ./cellar)"
+  [ -n "$1" ] && is_pkg "$ROOT/packages/$1" || die "no package named '$1' (try ./cellar)"
   echo "$ROOT/packages/$1"
 }
 
@@ -28,50 +32,118 @@ status() {
   fi
 }
 
+# --- Claude Code hooks -------------------------------------------------------
+# claude-hooks.json is shaped like the "hooks" key of ~/.claude/settings.json,
+# with {pkg} standing for the package's folder. Installing merges it into the
+# settings; removing takes out every hook whose command runs from
+# packages/<name>/, whichever checkout it points at. Nothing else is touched.
+
+# jq filter: drop this package's hooks, then any groups and events left empty.
+STRIP='def strip($m):
+  if .hooks then
+    .hooks |= (with_entries(.value |= (map(.hooks |= map(select((.command // "") | contains($m) | not)))
+                                       | map(select((.hooks // []) | length > 0))))
+               | with_entries(select(.value | length > 0)))
+    | if .hooks == {} then del(.hooks) else . end
+  else . end;'
+
+settings_read() {
+  if [ -f "$SETTINGS" ]; then
+    jq -e 'type == "object"' "$SETTINGS" >/dev/null 2>&1 || die "$SETTINGS isn't valid JSON; fix it first"
+    cat "$SETTINGS"
+  else echo '{}'
+  fi
+}
+
+# Writes in place (cat >) so a symlinked settings.json stays a symlink.
+settings_write() {
+  mkdir -p "$(dirname "$SETTINGS")"
+  tmp=$(mktemp)
+  cat >"$tmp"
+  jq -e 'type == "object"' "$tmp" >/dev/null || { rm -f "$tmp"; die "refusing to write broken settings"; }
+  cat "$tmp" >"$SETTINGS"
+  rm -f "$tmp"
+}
+
+hooks_status() {
+  [ -f "$SETTINGS" ] && jq -e --arg m "/packages/$(basename "$1")/" \
+    'any(.hooks[]?[]?.hooks[]?.command // ""; contains($m))' "$SETTINGS" >/dev/null 2>&1
+}
+
+hooks_install() {
+  command -v jq >/dev/null || die "installing Claude Code hooks needs jq"
+  dir=$1; name=$(basename "$dir")
+  settings_read | jq --arg m "/packages/$name/" --arg pkg "$dir" \
+    --argjson add "$(cat "$dir/claude-hooks.json")" "$STRIP"'
+    strip($m)
+    | reduce ($add | walk(if type == "string" then split("{pkg}") | join($pkg) else . end)
+              | to_entries[]) as $e (.; .hooks[$e.key] += $e.value)' | settings_write
+  echo "hooked  $SETTINGS ($(jq -r 'keys | join(", ")' "$dir/claude-hooks.json"))"
+}
+
+hooks_remove() {
+  command -v jq >/dev/null || die "removing Claude Code hooks needs jq"
+  dir=$1
+  hooks_status "$dir" || return 0
+  settings_read | jq --arg m "/packages/$(basename "$dir")/" "$STRIP"'strip($m)' | settings_write
+  echo "unhooked $SETTINGS"
+}
+
+# -----------------------------------------------------------------------------
+
 list() {
   printf '%-24s %-10s %s\n' PACKAGE STATUS WHAT
   for p in "$ROOT"/packages/*/; do
-    [ -d "$p/mods" ] || continue
-    name=$(basename "$p")
+    p=${p%/}
+    is_pkg "$p" || continue
     st="-"
-    for m in "$p"mods/*/; do st=$(status "$m"); done
-    printf '%-24s %-10s %s\n' "$name" "$st" "$(blurb "$p")"
+    if [ -d "$p/mods" ]; then
+      for m in "$p"/mods/*/; do st=$(status "$m"); done
+    elif hooks_status "$p"; then st="hooked"
+    fi
+    printf '%-24s %-10s %s\n' "$(basename "$p")" "$st" "$(blurb "$p")"
   done
 }
 
 install_pkg() {
   copy=$1; shift
-  mkdir -p "$MODS"
   for name in "$@"; do
     dir=$(pkg_dir "$name")
-    for src in "$dir"/mods/*/; do
-      src=${src%/}
-      dest="$MODS/$(basename "$src")"
-      if [ -e "$dest" ] && [ ! -L "$dest" ]; then
-        die "$dest already exists and isn't a link; move it aside first"
-      fi
-      rm -f "$dest"
-      if [ "$copy" = 1 ]; then cp -R "$src" "$dest"; echo "copied  $dest"
-      else ln -s "$src" "$dest"; echo "linked  $dest -> $src"
-      fi
-      if command -v herdr-app >/dev/null; then herdr-app check "$dest" || true; fi
-    done
+    if [ -d "$dir/mods" ]; then
+      mkdir -p "$MODS"
+      for src in "$dir"/mods/*/; do
+        src=${src%/}
+        dest="$MODS/$(basename "$src")"
+        if [ -e "$dest" ] && [ ! -L "$dest" ]; then
+          die "$dest already exists and isn't a link; move it aside first"
+        fi
+        rm -f "$dest"
+        if [ "$copy" = 1 ]; then cp -R "$src" "$dest"; echo "copied  $dest"
+        else ln -s "$src" "$dest"; echo "linked  $dest -> $src"
+        fi
+        if command -v herdr-app >/dev/null; then herdr-app check "$dest" || true; fi
+      done
+    fi
+    if [ -f "$dir/claude-hooks.json" ]; then hooks_install "$dir"; fi
   done
 }
 
 remove_pkg() {
   for name in "$@"; do
     dir=$(pkg_dir "$name")
-    for src in "$dir"/mods/*/; do
-      dest="$MODS/$(basename "$src")"
-      if [ -L "$dest" ]; then
-        case $(readlink "$dest") in
-          "$ROOT"/*) rm -f "$dest"; echo "removed $dest" ;;
-          *) echo "skipped $dest (links somewhere else)" >&2 ;;
-        esac
-      elif [ -d "$dest" ]; then rm -rf "$dest"; echo "removed $dest"
-      fi
-    done
+    if [ -d "$dir/mods" ]; then
+      for src in "$dir"/mods/*/; do
+        dest="$MODS/$(basename "$src")"
+        if [ -L "$dest" ]; then
+          case $(readlink "$dest") in
+            "$ROOT"/*) rm -f "$dest"; echo "removed $dest" ;;
+            *) echo "skipped $dest (links somewhere else)" >&2 ;;
+          esac
+        elif [ -d "$dest" ]; then rm -rf "$dest"; echo "removed $dest"
+        fi
+      done
+    fi
+    if [ -f "$dir/claude-hooks.json" ]; then hooks_remove "$dir"; fi
   done
 }
 
