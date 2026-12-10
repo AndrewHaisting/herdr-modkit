@@ -5,7 +5,7 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, TextView, TextareaState, Textarea, ScrollHandle } from "gpui-base";
 import {
   props, theme, settings, shared, setShared, nextCommand, readTextFile, writeTextFile,
-  watchFolder, exec, hc, panes, agents, terminals, focused, checking, notify, run,
+  watchFolder, exec, hc, spaces, panes, agents, terminals, focused, checking, notify, run,
 } from "herdr";
 import {
   changeDirOf, openspecRootOf, basename, dirname, resolvePath, changeName, isArchived,
@@ -14,6 +14,7 @@ import {
 } from "./parse.js";
 import { diskStage, liveStage, CHANGE_LABEL } from "./stage.js";
 import {
+  focusLocation, matchesProject, targetInRoot,
   parseWorktrees, isLinkedWorktree, baseLabel, branchLine, keepOpenspecDirs,
   statusPaths, touchedChanges, requirementCount, archiveDate, orderChanges,
 } from "./project.js";
@@ -119,32 +120,67 @@ export default class OpenSpecViewer extends View {
       if (!this.follow) { localStorage.setItem("target", JSON.stringify(this.target)); return; }
       if (!this.repoRoot) return;
       const all = this.savedTargets();
-      if (this.target) all[this.repoRoot] = this.target;
-      else delete all[this.repoRoot];
+      if (this.target) {
+        if (targetInRoot(this.target, this.repoRoot)) all[this.repoRoot] = this.target;
+      } else {
+        delete all[this.repoRoot];
+      }
       localStorage.setItem("targets", JSON.stringify(all));
     } catch {}
+  }
+
+  clearProject() {
+    this.project = null;
+    this.projectLoading = null;
+    this.projectGen++;
+    this.projectWatches.forEach((w) => w.cancel());
+    this.projectWatches = [];
   }
 
   /** Panel only: when the focused tab or its folder changes, find its repo.
    *  A different repo shows what was last open there, else its navigator. */
   followFocus(cx) {
-    const f = focused();
-    if (!f?.tab) return;
-    const cwd = f.cwd ?? panes().find((p) => p.tab === f.tab && p.cwd)?.cwd ?? null;
-    const key = `${f.tab}\0${cwd ?? ""}`;
+    const loc = focusLocation(focused(), panes(), spaces());
+    if (!loc) {
+      if (this.followKey === null) return;
+      this.followKey = null;
+      this.tabId = null;
+      this.followGen++;
+      this.repoRoot = null;
+      this.clearProject();
+      this.target = null;
+      this.open(null, cx);
+      return;
+    }
+    const key = `${loc.tab}\0${loc.cwd ?? ""}`;
     if (key === this.followKey) return;
     this.followKey = key;
-    this.tabId = f.tab;
-    if (!cwd) return;
+    this.tabId = loc.tab;
     const gen = ++this.followGen;
+    if (!loc.cwd) {
+      this.repoRoot = null;
+      this.clearProject();
+      this.target = null;
+      this.open(null, cx);
+      return;
+    }
     cx.spawn(async (cx) => {
-      const r = await exec("git", ["rev-parse", "--show-toplevel"], { cwd }).catch(() => null);
+      const r = await exec("git", ["rev-parse", "--show-toplevel"], { cwd: loc.cwd }).catch(() => null);
       if (gen !== this.followGen) return;
-      const root = r?.code === 0 ? r.stdout.trim() : cwd;
+      const root = r?.code === 0 ? r.stdout.trim() : loc.cwd;
       if (root === this.repoRoot) return;
       this.repoRoot = root;
+      this.clearProject();
       this.target = null; // don't carry the old repo's terminal or line over
-      this.open(this.savedTargets()[root] ?? null, cx);
+      const saved = this.savedTargets()[root] ?? null;
+      const valid = targetInRoot(saved, root) ? saved : null;
+      if (saved && !valid) {
+        const all = this.savedTargets();
+        delete all[root];
+        try { localStorage.setItem("targets", JSON.stringify(all)); } catch {}
+      }
+      this.open(valid, cx);
+      this.ensureProject(cx);
       cx.notify();
     });
   }
@@ -234,8 +270,7 @@ export default class OpenSpecViewer extends View {
   ensureProject(cx) {
     const start = this.projectStart();
     if (!start) return;
-    const root = this.project?.root;
-    if (root && inside(start, root)) return;
+    if (!this.projectLoading && matchesProject(this.project, start)) return;
     if (start === this.projectLoading) return;
     this.projectLoading = start;
     const gen = ++this.projectGen;
@@ -246,7 +281,7 @@ export default class OpenSpecViewer extends View {
       let p = null;
       try { p = await this.loadProject(start); } catch (e) { p = null; }
       if (gen !== this.projectGen) return;
-      this.project = p ?? { root: start, folder: basename(start), branch: "", base: "main", linked: false, osRoots: [], active: [], archived: [], specs: [], fingerprint: "" };
+      this.project = p ?? { root: start, start, folder: basename(start), branch: "", base: "main", linked: false, osRoots: [], active: [], archived: [], specs: [], fingerprint: "" };
       this.projectLoading = null;
       cx.notify();
       this.projectLoop(gen, start, cx);
@@ -281,29 +316,39 @@ export default class OpenSpecViewer extends View {
    *  fingerprint} for the repo holding `start`. Rules live in project.js. */
   async loadProject(start) {
     const top = await this.git(start, ["rev-parse", "--show-toplevel"]);
-    const root = top.ok ? top.out : start;
-    const [br, wt, head] = await Promise.all([
-      this.git(root, ["branch", "--show-current"]),
-      this.git(root, ["worktree", "list", "--porcelain"]),
-      this.git(root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]),
-    ]);
-    const worktrees = wt.ok ? parseWorktrees(wt.out) : [];
-    const branch = br.out || "(detached)";
-    const base = baseLabel(head.ok ? head.out : "");
-    const linked = isLinkedWorktree(root, worktrees);
+    const inGit = top.ok;
+    const root = inGit ? top.out : start;
+    let worktrees = [];
+    let branch = "";
+    let base = "main";
+    let linked = false;
+    if (inGit) {
+      const [br, wt, head] = await Promise.all([
+        this.git(root, ["branch", "--show-current"]),
+        this.git(root, ["worktree", "list", "--porcelain"]),
+        this.git(root, ["symbolic-ref", "--short", "refs/remotes/origin/HEAD"]),
+      ]);
+      worktrees = wt.ok ? parseWorktrees(wt.out) : [];
+      branch = br.out || "(detached)";
+      base = baseLabel(head.ok ? head.out : "");
+      linked = isLinkedWorktree(root, worktrees);
+    }
 
-    const f = await exec("find", [root, "-maxdepth", "4", "-type", "d", "-name", "openspec", "-not", "-path", "*/node_modules/*"]).catch(() => null);
+    const depth = inGit ? "4" : "1";
+    const f = await exec("find", [root, "-maxdepth", depth, "-type", "d", "-name", "openspec", "-not", "-path", "*/node_modules/*"]).catch(() => null);
     const osRoots = keepOpenspecDirs(root, lines(f?.stdout), worktrees.map((w) => w.path));
 
     const uncommitted = [];
     const onBranch = [];
-    for (const os of osRoots) {
-      const [st, diff] = await Promise.all([
-        this.git(root, ["status", "--porcelain", "-uall", "--", os]),
-        this.git(root, ["diff", "--name-only", `${base}...HEAD`, "--", os]),
-      ]);
-      uncommitted.push(...statusPaths(st.out));
-      onBranch.push(...lines(diff.out));
+    if (inGit) {
+      for (const os of osRoots) {
+        const [st, diff] = await Promise.all([
+          this.git(root, ["status", "--porcelain", "-uall", "--", os]),
+          this.git(root, ["diff", "--name-only", `${base}...HEAD`, "--", os]),
+        ]);
+        uncommitted.push(...statusPaths(st.out));
+        onBranch.push(...lines(diff.out));
+      }
     }
     const touched = touchedChanges(root, { uncommitted, onBranch });
 
@@ -333,7 +378,7 @@ export default class OpenSpecViewer extends View {
     const fingerprint = JSON.stringify([branch, base, linked, osRoots,
       active.map((c) => [c.dir, c.stage.id, c.stage.done, c.stage.total, c.why]),
       archived.map((c) => c.dir), specs.map((x) => [x.path, x.reqs])]);
-    return { root, folder: basename(root), branch, base, linked, osRoots, active, archived, specs, fingerprint };
+    return { root, start, folder: basename(root), branch, base, linked, osRoots, active, archived, specs, fingerprint };
   }
 
   /** At render time, since labels change without file events: change name →
@@ -751,15 +796,15 @@ export default class OpenSpecViewer extends View {
   /** `⑂ branch compared to base` over the repo folder, on every screen. */
   branchHeader(t) {
     const p = this.project;
-    const line = branchLine(p);
+    const line = p.branch ? branchLine(p) : null;
     return v_flex().gap(1).px(18).py(8).border_b_1().border_color(t.border).bg(t.chrome)
-      .child(h_flex().items_center().gap(6).min_w(0)
+      .when(Boolean(line), (el) => el.child(h_flex().items_center().gap(6).min_w(0)
         .child(div().flex_shrink_0().text_color(t.accent).child(line.mark))
         .child(div().min_w(0).truncate().font_semibold().child(line.branch))
         .when(Boolean(line.base), (el) => el
           .child(div().flex_shrink_0().text_color(t.dim).child("compared to"))
-          .child(div().flex_shrink_0().font_semibold().text_color(t.muted).child(line.base ?? ""))))
-      .child(div().truncate().text_size(this.fs - 2).text_color(t.dim)
+          .child(div().flex_shrink_0().font_semibold().text_color(t.muted).child(line.base ?? "")))))
+      .child(div().truncate().text_size(line ? this.fs - 2 : this.fs).when(!line, (el) => el.font_semibold()).text_color(line ? t.dim : t.foreground)
         .child(`${p.folder}${p.linked ? " · linked worktree" : ""}`));
   }
 
@@ -781,7 +826,9 @@ export default class OpenSpecViewer extends View {
         : "Open this beside a terminal in a repo that uses OpenSpec, or Cmd-click a change in an agent's output.";
       return scroll([div().px(4).text_color(t.dim).child(text)]);
     }
-    if (!p.osRoots.length) return scroll([div().px(4).text_color(t.dim).child("No openspec/ folder in this repo.")]);
+    if (!p.osRoots.length) {
+      return scroll([div().px(4).text_color(t.dim).child(p.branch ? "No openspec/ folder in this repo." : "No openspec/ folder in this folder.")]);
+    }
 
     const out = [];
     const agentsBy = this.agentBadges();

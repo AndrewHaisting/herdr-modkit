@@ -6,6 +6,33 @@ import { changeDirOf, basename } from "./parse.js";
 const inside = (p, dir) => p === dir || p.startsWith(dir + "/");
 const lines = (s) => String(s ?? "").split("\n").filter(Boolean);
 
+// ---- focus & project matching -----------------------------------------------
+
+/** Tab id and folder the panel should follow from Herdr's focus state. */
+export function focusLocation(f, paneList = [], spaceList = []) {
+  const space = spaceList.find((s) => s.active) ?? null;
+  const fMatches = Boolean(f && (!space || !f.space || f.space === space.id));
+  const tab = (fMatches ? f.tab : null) ?? space?.tabs?.find((t) => t.active)?.id ?? null;
+  if (!tab) return null;
+  const pane = fMatches && f.pane ? paneList.find((p) => p.pane === f.pane) : null;
+  const cwd = (fMatches ? f.cwd : null) || pane?.cwd || paneList.find((p) => p.tab === tab && p.cwd)?.cwd || space?.folder || null;
+  return { tab, cwd };
+}
+
+/** Whether `target` ({change, path}) belongs to `root`. */
+export function targetInRoot(target, root) {
+  const p = target?.change ?? target?.path ?? "";
+  return Boolean(p && root && inside(p, root));
+}
+
+/** Whether `project` was already loaded for `start` (its root or its starting
+ *  folder). A folder merely nested inside `project.root` does not match: it
+ *  may be a linked worktree or a git repo under a parent directory. */
+export function matchesProject(project, start) {
+  if (!project || !start) return false;
+  return project.root === start || project.start === start;
+}
+
 // ---- repo -----------------------------------------------------------------
 
 /** Worktrees from `git worktree list --porcelain`: [{path, branch, main}].
