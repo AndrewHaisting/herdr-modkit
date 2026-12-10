@@ -26,12 +26,12 @@ const OPS = {
   RENAMED: { label: "RENAMED", color: (t) => t.ansi4 },
 };
 
-// Stage pill colours, by diskStage id.
+// Stage pill colours, by diskStage id. Drafting gets no pill: every new
+// change starts there, so it says nothing.
 const STAGE_COLORS = {
-  drafting: (t) => t.muted,
   ready: (t) => t.accent,
   applying: (t) => t.accent,
-  implemented: (t) => t.ansi2,
+  applied: (t) => t.ansi2,
   archived: (t) => t.muted,
 };
 
@@ -483,6 +483,12 @@ export default class OpenSpecViewer extends View {
       .bg(tint(color, opts.solid ? "ff" : "26")).text_color(opts.solid ? t.background : color).child(text);
   }
 
+  /** The pill for a diskStage, or null for a stage that shows none. */
+  stagePill(t, stage) {
+    const color = STAGE_COLORS[stage.id];
+    return color ? this.pill(t, stage.label.toUpperCase(), color(t)) : null;
+  }
+
   header(t) {
     const d = this.data;
     const tg = this.target;
@@ -496,8 +502,9 @@ export default class OpenSpecViewer extends View {
 
     // A change's stage pill stands in for the kind pill: it already says
     // OpenSpec, and narrow panes have no room for both beside the title.
+    const pill = stage ? this.stagePill(t, stage) : this.pill(t, kind, t.accent);
     const top = h_flex().items_center().gap(8)
-      .child(stage ? this.pill(t, stage.label.toUpperCase(), STAGE_COLORS[stage.id](t)) : this.pill(t, kind, t.accent))
+      .when(Boolean(pill), (el) => el.child(pill))
       .child(div().flex_1().min_w(0).truncate().text_size(this.fs + 2).font_semibold().child(title))
       .child(this.button(t, "osv-comments", comments.length ? `Comments ${comments.length}` : "Comments",
         (_e, cx) => { this.showComments = !this.showComments; cx.notify(); },
@@ -787,8 +794,8 @@ export default class OpenSpecViewer extends View {
           .child(div().text_size(this.fs - 1.5).font_bold().text_color(t.accent).child(String(changes.length))))
         .children(changes.map((c) => this.navRow(t, `osv-c-${c.dir}`, c.name, () => this.changeTarget(c.dir), [
           ...badgesOf(c).map((b) => this.pill(t, b, BADGE_COLORS[b]?.(t) ?? t.working)),
-          this.pill(t, c.stage.label.toUpperCase(), STAGE_COLORS[c.stage.id](t)),
-        ]))));
+          this.stagePill(t, c.stage),
+        ].filter(Boolean)))));
     } else {
       out.push(this.navLabel(t, "CHANGES", 0));
       out.push(div().px(10).text_color(t.dim).child("No active changes."));

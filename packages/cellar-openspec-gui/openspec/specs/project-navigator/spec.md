@@ -47,11 +47,15 @@ The navigator SHALL list active changes first. When there are any, they SHALL si
 - **THEN** the list starts with `CHANGES 0` and "No active changes."
 
 ### Requirement: Change rows
-Each active change row SHALL show the change's name, its in-progress badges and its stage pill.
+Each active change row SHALL show the change's name, its in-progress badges and its stage pill, if its stage has one.
 
 #### Scenario: Change being applied
 - **WHEN** an active change has some tasks done and files under it uncommitted
 - **THEN** its row shows its name, an `uncommitted` badge and an `APPLYING` pill
+
+#### Scenario: Change still being drafted
+- **WHEN** an active change has no tasks file yet and its files are uncommitted
+- **THEN** its row shows its name and an `uncommitted` badge, and no stage pill
 
 ### Requirement: In-progress changes lead
 Active changes in progress in this worktree SHALL be listed before the other active changes. A change is in progress when it has an `uncommitted`, `on branch` or agent badge.

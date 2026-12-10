@@ -8,7 +8,7 @@ Cmd-click a change or spec path in a terminal, and it opens rendered in a pane b
 - **Readable delta specs.** ADDED / MODIFIED / REMOVED / RENAMED requirements show as colour-coded cards, and scenarios fold.
 - **Clickable tasks.** Tick a box and `tasks.md` updates.
 - **Live.** The view follows along as the agent edits.
-- **Where it stands.** A stage pill reads Drafting, Ready, Applying, Implemented or Archived, from the change's files. With the optional hook, the header also shows what the agent beside it is doing right now, such as "Claude · applying".
+- **Where it stands.** A stage pill reads Ready to apply, Applying, Applied or Archived, from the change's files; a change still being drafted shows none. With the optional hook, the header also shows what the agent beside it is doing right now, such as "Claude · applying".
 - **Review.** Select text, leave a comment, then send all your comments to the agent in one go.
 - **OpenSpec only.** Other `.md` files open the usual way.
 
