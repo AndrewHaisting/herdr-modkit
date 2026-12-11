@@ -101,12 +101,19 @@ jq -nc --arg p "$T/t.jsonl" '{session_id:"s2", transcript_path:$p}' |
 check "new session in tab previously named by tab-namer is not skipped" \
   '! grep -q "s2:.*by someone else" "$T/home/.local/state/herdr-tab-namer/log"'
 
-# UserPromptSubmit names immediately on prompt 1 even before transcript exists.
+# UserPromptSubmit names immediately on prompt 1 even before transcript exists,
+# and skips once last_count > 0.
 rm -rf "$T/home/.local"; echo 1 >"$T/tab_name"; : >"$T/do.log"
 jq -nc --arg p "$T/missing.jsonl" '{session_id:"s3", transcript_path:$p, hook_event_name:"UserPromptSubmit", prompt:"Build billing page"}' |
   env PATH="$T/bin:$PATH" HOME="$T/home" XDG_STATE_HOME= XDG_CONFIG_HOME= \
     HC_TERMINAL_ID=t1 TAB_NAMER_FOREGROUND=1 bash "$HOOK"
 check "claude: UserPromptSubmit names immediately on prompt 1" 'renamed && grep -q "Build billing page" "$T/prompt.txt"'
+
+echo "Fix login redirect" >"$T/tab_name"; : >"$T/do.log"
+jq -nc --arg p "$T/missing.jsonl" '{session_id:"s3", transcript_path:$p, hook_event_name:"UserPromptSubmit", prompt:"Second prompt"}' |
+  env PATH="$T/bin:$PATH" HOME="$T/home" XDG_STATE_HOME= XDG_CONFIG_HOME= \
+    HC_TERMINAL_ID=t1 TAB_NAMER_FOREGROUND=1 bash "$HOOK"
+check "claude: UserPromptSubmit skips when last_count > 0" '! [ -s "$T/do.log" ]'
 
 # Non-zero CLI exit does not overwrite tab name with error output, and retries on prompt 2.
 rm -rf "$T/home/.local"; echo 1 >"$T/tab_name"; transcript 1
@@ -232,12 +239,18 @@ out=$(jq -nc --arg p "$T/missing-agy.jsonl" '{conversationId:"c3", transcriptPat
 check "agy: PreInvocation (invocationNum 0) names immediately on prompt 1" \
   'agy_renamed && [ "$out" = "{}" ] && grep -q "Investigate hook latency" "$T/agy-prompt.txt"'
 
-# Subsequent Stop on prompt 1 does not duplicate the rename.
+# Subsequent Stop on prompt 1 does not duplicate the rename, and PreInvocation skips when last_count > 0.
 echo "Update tab title" >"$T/tab_name"; agy_transcript 1; : >"$T/do.log"
 jq -nc --arg p "$T/agy.jsonl" '{conversationId:"c3", transcriptPath:$p, hookEventName:"Stop"}' |
   env PATH="$T/bin:$PATH" HOME="$T/home" XDG_STATE_HOME= XDG_CONFIG_HOME= \
     HC_TERMINAL_ID=t1 TAB_NAMER_FOREGROUND=1 bash "$HOOK" --agy >/dev/null
 check "agy: Stop on prompt 1 skips after PreInvocation already named it" '! [ -s "$T/do.log" ]'
+
+: >"$T/do.log"
+out=$(jq -nc --arg p "$T/agy.jsonl" '{conversationId:"c3", transcriptPath:$p, hookEventName:"PreInvocation", invocationNum:0, lastUserInput:"Follow-up"}' |
+  env PATH="$T/bin:$PATH" HOME="$T/home" XDG_STATE_HOME= XDG_CONFIG_HOME= \
+    HC_TERMINAL_ID=t1 TAB_NAMER_FOREGROUND=1 bash "$HOOK" --agy)
+check "agy: PreInvocation skips when last_count > 0 and prints {}" '! [ -s "$T/do.log" ] && [ "$out" = "{}" ]'
 
 # Non-zero agy exit does not rename tab to error output, and retries on prompt 2.
 rm -rf "$T/home/.local"; echo 1 >"$T/tab_name"; agy_transcript 1
