@@ -6,9 +6,12 @@ import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import {
   exec, readTextFile, home, appHome, theme, settings, layout, run,
-  checking, agents, shared, setShared, window as app,
+  checking, shared, setShared, window as app,
 } from "herdr";
-import { buildSidebarRows, buildSidebarPools, fmtResetShort, levelColor, windowTooltip } from "./pace.js";
+import {
+  buildSidebarRows, buildSidebarPools, fmtResetShort, fmtAgo,
+  levelColor, windowTooltip, refreshTooltip,
+} from "./pace.js";
 import { AGENT_META } from "./reduce.js";
 
 const MOD = "agent-usage-gui";
@@ -49,6 +52,8 @@ export default class Glance {
     this.rows = [];
     this.pools = [];
     this.refreshing = false;
+    this.manualRefreshing = false;
+    this.pendingForce = false;
     this.error = null;
 
     if (checking()) return;
@@ -99,8 +104,16 @@ export default class Glance {
   }
 
   async poll(cx, force = false) {
-    if (this.refreshing) return;
+    if (this.refreshing) {
+      if (force && !this.manualRefreshing) {
+        this.pendingForce = true;
+        this.manualRefreshing = true;
+        cx.notify();
+      }
+      return;
+    }
     this.refreshing = true;
+    this.manualRefreshing = force;
     this.error = null;
     if (force) cx.notify();
     try {
@@ -121,8 +134,15 @@ export default class Glance {
     } catch (e) {
       this.error = String(e?.message ?? e).split("\n")[0];
     } finally {
+      const runPending = this.pendingForce;
+      this.pendingForce = false;
       this.refreshing = false;
-      cx.notify();
+      if (runPending) {
+        cx.spawn(async (cx) => this.poll(cx, true));
+      } else {
+        this.manualRefreshing = false;
+        cx.notify();
+      }
     }
   }
 
@@ -164,7 +184,8 @@ export default class Glance {
       );
   }
 
-  refreshButton(t) {
+  refreshButton(t, now) {
+    const tip = refreshTooltip(this.limitsAt, now, this.manualRefreshing);
     const btn = div()
       .id("aug-side-refresh")
       .size(18)
@@ -176,17 +197,17 @@ export default class Glance {
       .text_color(t.muted)
       .on_click((_e, cx) => {
         cx.stop_propagation();
-        if (!this.refreshing) cx.spawn(async (cx) => this.poll(cx, true));
+        if (!this.manualRefreshing) cx.spawn(async (cx) => this.poll(cx, true));
       });
-    if (this.refreshing) {
+    if (this.manualRefreshing) {
       return btn
-        .tooltip("Refreshing usage…")
+        .tooltip(tip)
         .child(svg("mods/workspace-chrome/spinner.svg").size(12).spin(900));
     }
     return btn
       .cursor_pointer()
       .hover((st) => st.bg(t.hover).text_color(t.foreground))
-      .tooltip("Refresh usage limits")
+      .tooltip(tip)
       .child(svg(`mods/${MOD}/refresh.svg`).size(12));
   }
 
@@ -200,11 +221,13 @@ export default class Glance {
 
   renderExpanded(t) {
     const pools = this.pools;
+    const now = Date.now();
     const wrap = v_flex()
       .id("aug-side")
       .size_full()
       .px(14)
-      .py(6)
+      .pt(6)
+      .pb(14)
       .justify_center()
       .cursor_pointer()
       .hover((st) => st.bg(t.hover))
@@ -224,11 +247,10 @@ export default class Glance {
               .text_color(t.dim)
               .child(this.error ? `Usage error: ${this.error}` : "Reading usage…"),
           )
-          .child(this.refreshButton(t)),
+          .child(this.refreshButton(t, now)),
       );
     }
 
-    const now = Date.now();
     const list = v_flex().gap(12).py(2);
     pools.forEach((pool, i) => {
       const name = h_flex()
@@ -245,7 +267,7 @@ export default class Glance {
             .text_color(pool.stale ? t.dim : t.muted)
             .child(pool.label),
         );
-      if (i === 0) this.appendControls(t, name);
+      if (i === 0) this.appendControls(t, name, now);
       list.child(
         v_flex()
           .gap(5)
@@ -262,22 +284,21 @@ export default class Glance {
     return wrap.child(list);
   }
 
-  // Pulsing working-agent count (when > 0) and the refresh button, at the end of a name line.
-  appendControls(t, line) {
-    const working = agents().filter((a) => a.status === "working").length;
-    if (working > 0) {
-      line
-        .child(
+  // Subtle last-updated timestamp (when limits have loaded) and the refresh button.
+  appendControls(t, line, now) {
+    if (this.limitsAt > 0) {
+      const ago = fmtAgo(this.limitsAt, now);
+      if (ago) {
+        line.child(
           div()
-            .size(5)
-            .rounded(2.5)
             .flex_none()
-            .bg(t.working)
-            .loop("opacity", { from: 0.25, to: 1, period: 1600 }),
-        )
-        .child(div().flex_none().text_size(11).text_color(t.muted).child(String(working)));
+            .text_size(10.5)
+            .text_color(t.dim)
+            .child(ago),
+        );
+      }
     }
-    line.child(this.refreshButton(t));
+    line.child(this.refreshButton(t, now));
   }
 
   // One window of a pool: "5h  25%      2h 27m" header over a bar with an even-pace tick.
@@ -324,6 +345,7 @@ export default class Glance {
 
   renderRail(t) {
     const rows = this.rows;
+    const now = Date.now();
     const mono = monoFont();
     const col = v_flex()
       .id("aug-rail")
@@ -331,7 +353,7 @@ export default class Glance {
       .items_center()
       .justify_center()
       .gap(3)
-      .pb(2)
+      .pb(8)
       .cursor_pointer()
       .hover((st) => st.bg(t.hover))
       .on_click(() => this.openDialog());
@@ -339,7 +361,7 @@ export default class Glance {
     if (!rows.length) {
       return col
         .child(div().text_size(11).text_color(t.dim).child("—"))
-        .child(this.refreshButton(t));
+        .child(this.refreshButton(t, now));
     }
 
     for (const row of rows.slice(0, 3)) {
@@ -366,6 +388,6 @@ export default class Glance {
           .child(div().w(28).child(this.barTrack(t, row, 2, 0))),
       );
     }
-    return col.child(this.refreshButton(t));
+    return col.child(this.refreshButton(t, now));
   }
 }
