@@ -85,7 +85,7 @@ run() {
   lock="$STATE/$session_key.lock"
   if ! mkdir "$lock" 2>/dev/null; then
     now=$(date +%s)
-    mtime=$(stat -f %m "$lock" 2>/dev/null || stat -c %Y "$lock" 2>/dev/null || echo "$now")
+    mtime=$(stat -c %Y "$lock" 2>/dev/null || stat -f %m "$lock" 2>/dev/null || echo "$now")
     if [ $((now - mtime)) -gt 60 ]; then
       rmdir "$lock" 2>/dev/null
       mkdir "$lock" 2>/dev/null || return
@@ -98,7 +98,7 @@ run() {
   is_early=""
   case "$hook_event" in PreInvocation|UserPromptSubmit) is_early=1 ;; esac
 
-  sf="$STATE/$session.json"
+  sf="$STATE/$session_key.json"
   last_count=$(jq -r '.count // 0' "$sf" 2>/dev/null | head -1)
   [[ "$last_count" =~ ^[0-9]+$ ]] || last_count=0
   last_name=$(jq -r '.name // empty' "$sf" 2>/dev/null | head -1)
