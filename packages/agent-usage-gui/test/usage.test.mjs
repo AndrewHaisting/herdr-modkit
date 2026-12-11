@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { spawnSync } from "node:child_process";
+import { spawn, spawnSync } from "node:child_process";
 
 import {
   collect,
@@ -470,5 +470,160 @@ describe("reduce.js", () => {
     const hm = buildHeatmap(data);
     assert.equal(hm.activeDays, 2);
     assert.equal(hm.streak, 2);
+  });
+});
+
+describe("collect.mjs state lock and snapshot", () => {
+  const COLLECT = path.resolve("packages/agent-usage-gui/mods/agent-usage-gui/collect.mjs");
+
+  // A fake `agy` that takes ~delay ms and appends one line to `<home>/agy-calls` per invocation.
+  function fakeAgy(home, delay = 0) {
+    const calls = path.join(home, "agy-calls");
+    const script = path.join(home, "fake-agy.mjs");
+    writeFile(
+      script,
+      `import fs from "node:fs";
+      fs.appendFileSync(${JSON.stringify(calls)}, "x\\n");
+      setTimeout(() => process.stdout.write(JSON.stringify({ command: { data: { groups: [
+        { name: "Gemini Models", buckets: [
+          { id: "gemini-weekly", window: "weekly", remaining_fraction: 0.9 },
+          { id: "gemini-5h", window: "5h", remaining_fraction: 0.8 }
+        ]}
+      ]}}})), ${delay});`,
+    );
+    return {
+      cmd: JSON.stringify(["node", script]),
+      count: () => (fs.existsSync(calls) ? fs.readFileSync(calls, "utf8").split("\n").filter(Boolean).length : 0),
+    };
+  }
+
+  function runAsync(args, env = {}) {
+    return new Promise((resolve) => {
+      const child = spawn("node", [COLLECT, ...args], { env: { ...process.env, ...env } });
+      let stdout = "";
+      child.stdout.on("data", (d) => { stdout += d; });
+      child.on("close", (code) => resolve({ code, stdout }));
+    });
+  }
+
+  it("two simultaneous forced polls call agy once and share the reading", async () => {
+    const home = mkTempHome();
+    try {
+      const agy = fakeAgy(home, 600);
+      const args = ["--home", home, "--limits", "--force", "--agy-cmd", agy.cmd];
+      const [a, b] = await Promise.all([runAsync(args), runAsync(args)]);
+      assert.equal(a.code, 0);
+      assert.equal(b.code, 0);
+      assert.equal(agy.count(), 1);
+      const la = JSON.parse(a.stdout).limits.antigravity;
+      const lb = JSON.parse(b.stdout).limits.antigravity;
+      assert.deepEqual(la, lb);
+      assert.equal(la.gemini.week.pct, 10);
+      assert.ok(!fs.existsSync(path.join(home, ".local/state/agent-usage-gui/collect.lock")));
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it("takes over a stale lock left by a dead process", () => {
+    const home = mkTempHome();
+    try {
+      const state = path.join(home, "state");
+      const lockFile = path.join(state, "collect.lock");
+      // A pid that has already exited.
+      const dead = spawnSync("node", ["-e", "process.stdout.write(String(process.pid))"], { encoding: "utf8" });
+      writeFile(lockFile, JSON.stringify({ pid: Number(dead.stdout), at: Date.now(), token: "old", purpose: "agy" }));
+      const agy = fakeAgy(home);
+      const r = spawnSync("node", [COLLECT, "--home", home, "--state", state, "--limits", "--force", "--agy-cmd", agy.cmd], {
+        encoding: "utf8",
+        timeout: 10_000,
+      });
+      assert.equal(r.status, 0);
+      assert.equal(agy.count(), 1);
+      assert.ok(fs.existsSync(path.join(state, "agy-quota.json")));
+      assert.ok(!fs.existsSync(lockFile));
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it("a run blocked by a live holder returns the cache with staleError and never calls agy", () => {
+    const home = mkTempHome();
+    try {
+      const state = path.join(home, "state");
+      const lockFile = path.join(state, "collect.lock");
+      const held = JSON.stringify({ pid: process.pid, at: Date.now(), token: "live", purpose: "agy" });
+      writeFile(lockFile, held);
+      writeFile(
+        path.join(state, "agy-quota.json"),
+        JSON.stringify({ at: Date.now() - 10 * 60_000, gemini: { name: "Gemini Models", week: { pct: 3 }, fiveHour: null }, thirdParty: null, error: null }),
+      );
+      const agy = fakeAgy(home);
+      const r = spawnSync("node", [COLLECT, "--home", home, "--state", state, "--limits", "--agy-cmd", agy.cmd], {
+        encoding: "utf8",
+        timeout: 10_000,
+        env: { ...process.env, AGENT_USAGE_LOCK_WAIT_MS: "300" },
+      });
+      assert.equal(r.status, 0);
+      assert.equal(agy.count(), 0);
+      const lim = JSON.parse(r.stdout).limits.antigravity;
+      assert.equal(lim.gemini.week.pct, 3);
+      assert.ok(lim.staleError);
+      assert.equal(fs.readFileSync(lockFile, "utf8"), held); // the holder's lock is untouched
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it("a full run writes the snapshot it prints; --limits leaves it alone", () => {
+    const home = mkTempHome();
+    try {
+      const state = path.join(home, "state");
+      const snap = path.join(state, "snapshot.json");
+      const r = spawnSync("node", [COLLECT, "--home", home, "--state", state, "--no-agy"], { encoding: "utf8", timeout: 10_000 });
+      assert.equal(r.status, 0);
+      assert.deepEqual(JSON.parse(fs.readFileSync(snap, "utf8")), JSON.parse(r.stdout));
+      assert.equal(JSON.parse(r.stdout).v, 1);
+
+      const before = fs.readFileSync(snap, "utf8");
+      const l = spawnSync("node", [COLLECT, "--home", home, "--state", state, "--no-agy", "--limits"], { encoding: "utf8", timeout: 10_000 });
+      assert.equal(l.status, 0);
+      assert.equal(fs.readFileSync(snap, "utf8"), before);
+      assert.ok(!fs.existsSync(path.join(state, "collect.lock")));
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it("an older run does not overwrite a newer snapshot", () => {
+    const home = mkTempHome();
+    try {
+      const state = path.join(home, "state");
+      const snap = path.join(state, "snapshot.json");
+      const newer = JSON.stringify({ v: 1, at: Date.now() + 60_000, rows: [] });
+      writeFile(snap, newer);
+      const r = spawnSync("node", [COLLECT, "--home", home, "--state", state, "--no-agy", "--now", String(Date.now())], {
+        encoding: "utf8",
+        timeout: 10_000,
+      });
+      assert.equal(r.status, 0);
+      assert.equal(JSON.parse(r.stdout).v, 1);
+      assert.equal(fs.readFileSync(snap, "utf8"), newer);
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
+  it("--no-state creates no lock, cache, or snapshot", () => {
+    const home = mkTempHome();
+    try {
+      const agy = fakeAgy(home);
+      const r = spawnSync("node", [COLLECT, "--home", home, "--no-state", "--agy-cmd", agy.cmd], { encoding: "utf8", timeout: 10_000 });
+      assert.equal(r.status, 0);
+      assert.equal(JSON.parse(r.stdout).limits.antigravity.gemini.week.pct, 10);
+      assert.ok(!fs.existsSync(path.join(home, ".local")));
+    } finally {
+      fs.rmSync(home, { recursive: true, force: true });
+    }
   });
 });

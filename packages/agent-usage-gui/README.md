@@ -14,6 +14,16 @@ Track quotas, pace, tokens, projects, models, and activity across Claude Code, C
 | **Codex** | `rate_limits` in `~/.codex/sessions/**/*.jsonl` | `~/.codex/{sessions,archived_sessions}/**/*.jsonl` |
 | **Antigravity (`agy`)** | `agy usage --json` (cached 2 min; refresh bypasses TTL) | `~/.gemini/antigravity-cli/brain/*/transcript.jsonl` + `conversation_summaries.db` |
 
+## State
+
+`collect.mjs` is the only writer of `~/.local/state/agent-usage-gui/`:
+
+- `agy-quota.json`: the cached Antigravity quota reading.
+- `snapshot.json`: the last full scan. The dashboard and sidebar read it on open, and only full runs write it.
+- `collect.lock`: held while a run refreshes `agy` or writes the snapshot.
+
+Sidebars in several windows and the dashboard can poll at the same time. Only one of them calls `agy`; the others wait briefly and reuse its reading. If a run dies and leaves the lock behind, the next run takes it over once the owning process is gone or the lock is 30 seconds old.
+
 ## Install
 
 From the repo root:
