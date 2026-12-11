@@ -20,6 +20,9 @@ const COLLECT = () => `${appHome()}/mods/${MOD}/collect.mjs`;
 const SNAPSHOT = () => `${home()}/.local/state/${MOD}/snapshot.json`;
 const POLL_MS = 60_000;
 const EXEC_TIMEOUT_MS = 20_000;
+// A poll still "in flight" after this long is treated as lost (its task was dropped, e.g. across a
+// script reload, so its finally never ran) and no longer blocks new polls or pins the spinner.
+const POLL_STUCK_MS = EXEC_TIMEOUT_MS + 10_000;
 
 export function agentIcon(agent, size) {
   const path = AGENT_META[agent]?.icon ?? "icons/claude.svg";
@@ -54,6 +57,8 @@ export default class Glance {
     this.refreshing = false;
     this.manualRefreshing = false;
     this.pendingForce = false;
+    this.pollSeq = 0;
+    this.pollStartedAt = 0;
     this.error = null;
 
     if (checking()) return;
@@ -103,8 +108,18 @@ export default class Glance {
     this.pools = buildSidebarPools(this.limits, now);
   }
 
+  // True while a poll is genuinely in flight; a poll older than POLL_STUCK_MS is abandoned.
+  pollInFlight(now) {
+    if (!this.refreshing) return false;
+    if (now - this.pollStartedAt < POLL_STUCK_MS) return true;
+    this.refreshing = false;
+    this.pendingForce = false;
+    this.manualRefreshing = false;
+    return false;
+  }
+
   async poll(cx, force = false) {
-    if (this.refreshing) {
+    if (this.pollInFlight(Date.now())) {
       if (force && !this.manualRefreshing) {
         this.pendingForce = true;
         this.manualRefreshing = true;
@@ -112,7 +127,9 @@ export default class Glance {
       }
       return;
     }
+    const seq = ++this.pollSeq;
     this.refreshing = true;
+    this.pollStartedAt = Date.now();
     this.manualRefreshing = force;
     this.error = null;
     if (force) cx.notify();
@@ -120,6 +137,7 @@ export default class Glance {
       const args = [COLLECT(), "--limits"];
       if (force) args.push("--force");
       const r = await exec("node", args, { timeout: EXEC_TIMEOUT_MS });
+      if (seq !== this.pollSeq) return;
       if (r.code !== 0) {
         this.error = (r.stderr || `exit ${r.code}`).trim().split("\n")[0];
         return;
@@ -132,8 +150,10 @@ export default class Glance {
         publishLimits(this.limits, this.limitsAt);
       }
     } catch (e) {
-      this.error = String(e?.message ?? e).split("\n")[0];
+      if (seq === this.pollSeq) this.error = String(e?.message ?? e).split("\n")[0];
     } finally {
+      // A newer poll superseded this one after it was abandoned: leave the state to that poll.
+      if (seq !== this.pollSeq) return;
       const runPending = this.pendingForce;
       this.pendingForce = false;
       this.refreshing = false;
@@ -199,6 +219,7 @@ export default class Glance {
         cx.stop_propagation();
         if (!this.manualRefreshing) cx.spawn(async (cx) => this.poll(cx, true));
       });
+    if (this.manualRefreshing && !this.pollInFlight(now)) this.manualRefreshing = false;
     if (this.manualRefreshing) {
       return btn
         .tooltip(tip)
@@ -304,9 +325,10 @@ export default class Glance {
   // One window of a pool: "5h  25%      2h 27m" header over a bar with an even-pace tick.
   windowHalf(t, pool, tag, ev, now) {
     const mono = monoFont();
-    const color = !ev ? t.dim : pool.stale ? t.dim : levelColor(ev.level, t);
+    const faded = pool.stale || ev?.expired;
+    const color = !ev || faded ? t.dim : levelColor(ev.level, t);
     const bar = ev
-      ? this.barTrack(t, { ...ev, stale: pool.stale }, 5, 9)
+      ? this.barTrack(t, { ...ev, stale: faded }, 5, 9)
       : div().w_full().h(5).flex_none().rounded(2.5).bg(t.hover);
     return v_flex()
       .id(`aug-side-${pool.id}-${tag}`)
@@ -337,7 +359,7 @@ export default class Glance {
               .font_family(mono)
               .text_size(10.5)
               .text_color(t.dim)
-              .child(fmtResetShort(ev?.resets, now)),
+              .child(ev?.expired ? "reset" : fmtResetShort(ev?.resets, now)),
           ),
       )
       .child(bar);
