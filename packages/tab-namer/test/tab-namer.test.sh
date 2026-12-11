@@ -65,22 +65,30 @@ renamed() { grep -q 'tab.rename {"id":"tb1","name":"Fix login redirect"}' "$T/do
 echo 1 >"$T/tab_name"; transcript 1; hook
 check "renames an unnamed tab after prompt 1, without quotes or period" renamed
 check "sends the naming rules to claude" 'grep -q "Name this coding session" "$T/prompt.txt"'
+check "cleans up lock and temp files after run" '! [ -e "$T/home/.local/state/herdr-tab-namer/s1.lock" ] && ! ls "$T/home/.local/state/herdr-tab-namer"/.tmp.* >/dev/null 2>&1'
+check "writes valid session and tab state JSON" 'jq -e ".count == 1 and .name == \"Fix login redirect\"" "$T/home/.local/state/herdr-tab-namer/s1.json" >/dev/null && jq -e ".name == \"Fix login redirect\"" "$T/home/.local/state/herdr-tab-namer/tab-tb1.json" >/dev/null'
+
+echo "Fix login redirect" >"$T/tab_name"; transcript 2; hook
+check "skips prompt 2 after prompt 1 succeeded" '! [ -s "$T/do.log" ]'
 
 echo "Fix login redirect" >"$T/tab_name"; transcript 3; hook
-check "skips prompt 3" '! [ -s "$T/do.log" ]'
+check "skips prompt 3 after prompt 1 succeeded" '! [ -s "$T/do.log" ]'
 
 echo "Old hook name" >"$T/tab_name"
-jq -n '{count:3, name:"Old hook name"}' >"$T/home/.local/state/herdr-tab-namer/s1.json"
+jq -n '{count:1, name:"Old hook name"}' >"$T/home/.local/state/herdr-tab-namer/s1.json"
 transcript 4; hook
-check "renames a tab it named itself, at prompt 4" renamed
+check "renames a tab it named itself, at prompt 4 (+3)" renamed
 
 echo "Fix login redirect" >"$T/tab_name"; transcript 5; hook
-check "skips prompt 5" '! [ -s "$T/do.log" ]'
+check "skips prompt 5 after prompt 4" '! [ -s "$T/do.log" ]'
+
+echo "Fix login redirect" >"$T/tab_name"; transcript 6; hook
+check "skips prompt 6 after prompt 4" '! [ -s "$T/do.log" ]'
 
 echo "Old hook name" >"$T/tab_name"
 jq -n '{name:"Old hook name"}' >"$T/home/.local/state/herdr-tab-namer/tab-tb1.json"
-transcript 6; hook
-check "renames at prompt 6 (every 2nd prompt)" renamed
+transcript 7; hook
+check "renames at prompt 7 (every 3rd prompt)" renamed
 
 # New session in the same tab previously named by tab-namer still renames.
 echo "Fix login redirect" >"$T/tab_name"
@@ -100,12 +108,27 @@ jq -nc --arg p "$T/missing.jsonl" '{session_id:"s3", transcript_path:$p, hook_ev
     HC_TERMINAL_ID=t1 TAB_NAMER_FOREGROUND=1 bash "$HOOK"
 check "claude: UserPromptSubmit names immediately on prompt 1" 'renamed && grep -q "Build billing page" "$T/prompt.txt"'
 
-# Non-zero CLI exit does not overwrite tab name with error output.
+# Non-zero CLI exit does not overwrite tab name with error output, and retries on prompt 2.
 rm -rf "$T/home/.local"; echo 1 >"$T/tab_name"; transcript 1
 FAKE_FAIL=1 hook
 check "claude: non-zero CLI exit does not rename tab" '! [ -s "$T/do.log" ]'
+transcript 2; hook
+check "claude: retries automatically on prompt 2 after failed prompt 1" renamed
 
-echo "my name" >"$T/tab_name"; transcript 8; hook
+# Forked tab ("... (fork)") is auto-overwritable even without matching tab state.
+rm -rf "$T/home/.local"; echo "Old topic (fork)" >"$T/tab_name"; transcript 1; hook
+check "claude: renames a forked tab ending with (fork)" renamed
+
+# Active session lock skips concurrent invocation; stale lock (>60s) is reclaimed.
+rm -rf "$T/home/.local"; echo 1 >"$T/tab_name"; transcript 1
+mkdir -p "$T/home/.local/state/herdr-tab-namer/s1.lock"
+hook
+check "claude: active session lock skips concurrent run" '! [ -s "$T/do.log" ] && [ -d "$T/home/.local/state/herdr-tab-namer/s1.lock" ]'
+touch -t 202001010000 "$T/home/.local/state/herdr-tab-namer/s1.lock"
+hook
+check "claude: stale session lock (>60s) is reclaimed and cleaned up" 'renamed && ! [ -e "$T/home/.local/state/herdr-tab-namer/s1.lock" ]'
+
+echo "my name" >"$T/tab_name"; transcript 10; hook
 check "leaves a tab you named alone" '! [ -s "$T/do.log" ]'
 check "logs the skip" 'grep -q "by someone else" "$T/home/.local/state/herdr-tab-namer/log"'
 
@@ -152,20 +175,39 @@ check "agy: unwraps USER_REQUEST and strips metadata" \
 check "agy: includes PLANNER_RESPONSE content in prompt" 'grep -q "agy reply 1" "$T/agy-prompt.txt"'
 check "agy: uses default gemini-4-hydrogen-low model" 'grep -qx "gemini-4-hydrogen-low" "$T/agy-args.txt"'
 
+echo "Update tab title" >"$T/tab_name"; agy_transcript 2
+agy_hook --agy >/dev/null
+check "agy: skips prompt 2 after prompt 1" '! [ -s "$T/do.log" ]'
+
 echo "Update tab title" >"$T/tab_name"; agy_transcript 3
 agy_hook --agy >/dev/null
-check "agy: skips prompt 3" '! [ -s "$T/do.log" ]'
+check "agy: skips prompt 3 after prompt 1" '! [ -s "$T/do.log" ]'
 
 echo "Old agy name" >"$T/tab_name"
-jq -n '{count:3, name:"Old agy name"}' >"$T/home/.local/state/herdr-tab-namer/c1.json"
+jq -n '{count:1, name:"Old agy name"}' >"$T/home/.local/state/herdr-tab-namer/c1.json"
 agy_transcript 4
 AGY_MODEL=custom-fast-model agy_hook --agy >/dev/null
-check "agy: renames a tab it named itself at prompt 4" agy_renamed
+check "agy: renames a tab it named itself at prompt 4 (+3)" agy_renamed
 check "agy: respects HERDR_TAB_NAMER_AGY_MODEL" 'grep -qx "custom-fast-model" "$T/agy-args.txt"'
 
-echo "my agy tab" >"$T/tab_name"; agy_transcript 8
+echo "Update tab title" >"$T/tab_name"; agy_transcript 6
+agy_hook --agy >/dev/null
+check "agy: skips prompt 6 after prompt 4" '! [ -s "$T/do.log" ]'
+
+echo "Old agy name" >"$T/tab_name"
+jq -n '{name:"Old agy name"}' >"$T/home/.local/state/herdr-tab-namer/tab-tb1.json"
+agy_transcript 7
+agy_hook --agy >/dev/null
+check "agy: renames at prompt 7 (every 3rd prompt)" agy_renamed
+
+echo "my agy tab" >"$T/tab_name"; agy_transcript 10
 agy_hook --agy >/dev/null
 check "agy: leaves a tab you named alone" '! [ -s "$T/do.log" ]'
+
+# Forked tab is auto-overwritable in Antigravity too.
+rm -rf "$T/home/.local"; echo "Old agy topic (fork)" >"$T/tab_name"; agy_transcript 1
+agy_hook --agy >/dev/null
+check "agy: renames a forked tab ending with (fork)" agy_renamed
 
 # New Antigravity session in a tab previously named by tab-namer still renames.
 echo "Previous session name" >"$T/tab_name"
@@ -197,10 +239,12 @@ jq -nc --arg p "$T/agy.jsonl" '{conversationId:"c3", transcriptPath:$p, hookEven
     HC_TERMINAL_ID=t1 TAB_NAMER_FOREGROUND=1 bash "$HOOK" --agy >/dev/null
 check "agy: Stop on prompt 1 skips after PreInvocation already named it" '! [ -s "$T/do.log" ]'
 
-# Non-zero agy exit does not rename tab to error output.
+# Non-zero agy exit does not rename tab to error output, and retries on prompt 2.
 rm -rf "$T/home/.local"; echo 1 >"$T/tab_name"; agy_transcript 1
 FAKE_FAIL=1 agy_hook --agy >/dev/null
 check "agy: non-zero CLI exit does not rename tab" '! [ -s "$T/do.log" ]'
+agy_transcript 2; agy_hook --agy >/dev/null
+check "agy: retries automatically on prompt 2 after failed prompt 1" agy_renamed
 
 rm -rf "$T/home/.local"; echo 3 >"$T/tab_name"; agy_transcript 1
 out=$(TERM_ID= agy_hook --agy)

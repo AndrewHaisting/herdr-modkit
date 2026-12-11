@@ -6,11 +6,13 @@
 #
 # - Only inside Herdr (HC_TERMINAL_ID set), and only with jq and the agent CLI
 #   (`claude` or `agy`) on PATH.
-# - Only touches a tab that is unnamed (Herdr shows its number) or that this
-#   hook named last (tracked per tab, so starting a new session in the same tab
-#   still updates its name). Rename a tab yourself and the hook leaves it alone.
+# - Only touches a tab that is unnamed (Herdr shows its number), ends with
+#   " (fork)", or that this hook named last (tracked per tab, so starting a
+#   new session in the same tab still updates its name). Rename a tab yourself
+#   and the hook leaves it alone.
 # - Names immediately on prompt 1 (PreInvocation / UserPromptSubmit), then
-#   updates on Stop after prompts 2, 4, 6, 8, ...
+#   updates on Stop every 3 prompts (4, 7, 10, ...), retrying on the next
+#   prompt if an update fails.
 # - Runs in the background, so it never slows a turn down.
 #
 # Naming rules: the RULES below, or your own in
@@ -63,6 +65,12 @@ RULES='Name this coding session for a terminal tab. Rules:
 Reply with the name only.'
 [ -s "$RULES_FILE" ] && RULES=$(cat "$RULES_FILE")
 
+atomic_write() {
+  local dest=$1 content=$2 tmp
+  tmp=$(mktemp "$STATE/.tmp.XXXXXX") || return 1
+  printf '%s\n' "$content" >"$tmp" && mv "$tmp" "$dest" || { rm -f "$tmp"; return 1; }
+}
+
 run() {
   if [ "$MODE" = "agy" ]; then
     session=$(jq -r '.conversationId // empty' <<<"$input")
@@ -73,12 +81,27 @@ run() {
   fi
   [ -n "$session" ] || return
 
+  session_key=${session//[^a-zA-Z0-9._-]/_}
+  lock="$STATE/$session_key.lock"
+  if ! mkdir "$lock" 2>/dev/null; then
+    now=$(date +%s)
+    mtime=$(stat -f %m "$lock" 2>/dev/null || stat -c %Y "$lock" 2>/dev/null || echo "$now")
+    if [ $((now - mtime)) -gt 60 ]; then
+      rmdir "$lock" 2>/dev/null
+      mkdir "$lock" 2>/dev/null || return
+    else
+      return
+    fi
+  fi
+  trap 'rmdir "$lock" 2>/dev/null' EXIT
+
   is_early=""
   case "$hook_event" in PreInvocation|UserPromptSubmit) is_early=1 ;; esac
 
   sf="$STATE/$session.json"
-  last_count=$(jq -r '.count // 0' "$sf" 2>/dev/null || echo 0)
-  last_name=$(jq -r '.name // empty' "$sf" 2>/dev/null)
+  last_count=$(jq -r '.count // 0' "$sf" 2>/dev/null | head -1)
+  [[ "$last_count" =~ ^[0-9]+$ ]] || last_count=0
+  last_name=$(jq -r '.name // empty' "$sf" 2>/dev/null | head -1)
   if [ -n "$is_early" ] && [ "$last_count" -gt 0 ]; then
     return
   fi
@@ -122,7 +145,9 @@ run() {
     return
   fi
   [ "$count" -gt "$last_count" ] || return
-  case "$count" in 1|2) ;; *) [ $((count % 2)) -eq 0 ] || return ;; esac
+  if [ "$last_count" -gt 0 ] && [ $((count - last_count)) -lt 3 ]; then
+    return
+  fi
   tab=$(herdr-app ls 2>/dev/null | jq -c --arg t "$HC_TERMINAL_ID" '
     first(.spaces[].tabs[] | select(any(.terminals[]; .terminal == $t)))')
   [ -n "$tab" ] || return
@@ -130,10 +155,10 @@ run() {
   tab_name=$(jq -r '.name // ""' <<<"$tab")
   tab_key=${tab_id//[^a-zA-Z0-9._-]/_}
   tf="$STATE/tab-$tab_key.json"
-  tab_last_name=$(jq -r '.name // empty' "$tf" 2>/dev/null)
-  if ! [[ "$tab_name" =~ ^[0-9]+$ || -z "$tab_name" || ( -n "$last_name" && "$tab_name" == "$last_name" ) || ( -n "$tab_last_name" && "$tab_name" == "$tab_last_name" ) ]]; then
+  tab_last_name=$(jq -r '.name // empty' "$tf" 2>/dev/null | head -1)
+  if ! [[ "$tab_name" =~ ^[0-9]+$ || -z "$tab_name" || "$tab_name" == *" (fork)" || ( -n "$last_name" && "$tab_name" == "$last_name" ) || ( -n "$tab_last_name" && "$tab_name" == "$tab_last_name" ) ]]; then
     echo "$(date '+%F %T') $session: tab named \"$tab_name\" by someone else, skipping" >>"$STATE/log"
-    jq -n --argjson c "$count" --arg n "$last_name" '{count:$c, name:$n}' >"$sf"
+    atomic_write "$sf" "$(jq -n --argjson c "$count" --arg n "$last_name" '{count:$c, name:$n}')"
     return
   fi
   first=$(head -1 <<<"$prompts")
@@ -165,8 +190,8 @@ run() {
       >/dev/null 2>>"$STATE/log" || return
   fi
   echo "$(date '+%F %T') $session: prompt $count -> \"$name\"" >>"$STATE/log"
-  jq -n --argjson c "$count" --arg n "$name" '{count:$c, name:$n}' >"$sf"
-  jq -n --arg n "$name" '{name:$n}' >"$tf"
+  atomic_write "$sf" "$(jq -n --argjson c "$count" --arg n "$name" '{count:$c, name:$n}')"
+  atomic_write "$tf" "$(jq -n --arg n "$name" '{name:$n}')"
 }
 
 if [ -n "$TAB_NAMER_FOREGROUND" ]; then run; done_exit; fi   # for tests

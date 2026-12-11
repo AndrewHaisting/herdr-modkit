@@ -4,12 +4,12 @@ Keeps each Claude Code and Antigravity (`agy`) tab in Herdr named after what the
 
 A `UserPromptSubmit`/`PreInvocation` + `Stop` hook for Claude Code and Antigravity. It asks a fast model (Haiku for Claude Code, Gemini 4 Hydrogen Low for Antigravity) for a short name, like "Fix login redirect" or "YNAB budget import", and renames the tab with `herdr-app do tab.rename`. There's no Herdr mod to load: Herdr shows tab names on its own, and so does any tab-bar or sidebar mod that prefers a tab's name.
 
-- **Follows the work.** It names a new session immediately on prompt 1 (`UserPromptSubmit` / `PreInvocation`), then updates on `Stop` after prompt 2 and every 2nd prompt (4, 6, 8, …). Each time it looks at your first request, your last four, and the end of the agent's latest reply, so the name moves with the work.
-- **Leaves your names alone.** It only renames a tab that's unnamed (Herdr shows its number) or that it named itself last time — tracked per tab, so starting a new conversation in the same tab still updates its name. Rename a tab yourself (F2 or `tab.rename`) and the hook stops touching it.
+- **Follows the work.** It names a new session immediately on prompt 1 (`UserPromptSubmit` / `PreInvocation`, with `Stop` fallback), then updates on `Stop` every 3 prompts (`4, 7, 10, …`), automatically retrying on the next prompt if an update fails. Each time it looks at your first request, your last four, and the end of the agent's latest reply, so the name moves with the work.
+- **Leaves your names alone.** It only renames a tab that's unnamed (Herdr shows its number), ends with ` (fork)` (from `fork-session`), or that it named itself last time — tracked per tab, so starting a new conversation in the same tab still updates its name. Rename a tab yourself (F2 or `tab.rename`) and the hook stops touching it.
 - **Never slows a turn.** It runs in the background and never blocks Claude Code or Antigravity.
 - **Quiet outside Herdr.** With no `HC_TERMINAL_ID`, or without `jq` or the corresponding CLI (`claude` / `agy`) on your PATH, it does nothing.
 
-Each rename is one fast model call through your own login (`claude -p --model haiku` or `agy --model gemini-4-hydrogen-low -p ...`), so roughly one call every two prompts per session. Set `HERDR_TAB_NAMER_AGY_MODEL` to override the Antigravity model.
+Each rename is one fast model call through your own login (`claude -p --model haiku` or `agy --model gemini-4-hydrogen-low -p ...`), so roughly one call every three prompts per session. Set `HERDR_TAB_NAMER_AGY_MODEL` to override the Antigravity model.
 
 ## Install
 
