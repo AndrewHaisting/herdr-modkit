@@ -16,6 +16,7 @@ import {
   buildSidebarPools,
   fmtResetShort,
   windowTooltip,
+  refreshTooltip,
   buildDialogRulers,
   fmtTokens,
   fmtMoney,
@@ -379,6 +380,16 @@ describe("pace.js", () => {
     assert.match(windowTooltip("Claude", "7d", evaluateLimit(10, now + 3 * 24 * HOUR_MS, WEEK_MS, now), now), /resets (Sun|Mon|Tue|Wed|Thu|Fri|Sat) \d\d:\d\d$/);
     assert.equal(windowTooltip("Codex", "5h", evaluateLimit(12, null, FIVE_HOUR_MS, now), now), "Codex 5h · 12% used");
     assert.equal(windowTooltip("Codex", "5h", null, now), "Codex 5h · no data");
+  });
+
+  it("builds sidebar refresh button tooltips", () => {
+    const now = Date.parse("2026-12-10T20:00:00Z");
+    assert.equal(refreshTooltip(now - 120_000, now, true), "Refreshing usage…");
+    assert.equal(refreshTooltip(0, now, true), "Refreshing usage…");
+    assert.equal(refreshTooltip(now - 20_000, now, false), "Refresh usage limits · updated just now");
+    assert.equal(refreshTooltip(now - 2 * 60_000, now, false), "Refresh usage limits · updated 2m ago");
+    assert.equal(refreshTooltip(0, now, false), "Refresh usage limits");
+    assert.equal(refreshTooltip(null, now, false), "Refresh usage limits");
   });
 
   it("evaluates pace levels and formats tokens/money", () => {

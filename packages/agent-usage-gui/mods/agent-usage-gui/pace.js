@@ -49,6 +49,15 @@ export function fmtAgo(ms, now) {
   return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
 }
 
+export function refreshTooltip(limitsAt, now, manualRefreshing = false) {
+  if (manualRefreshing) return "Refreshing usage…";
+  if (typeof limitsAt === "number" && Number.isFinite(limitsAt) && limitsAt > 0) {
+    const ago = fmtAgo(limitsAt, now);
+    if (ago) return `Refresh usage limits · updated ${ago}`;
+  }
+  return "Refresh usage limits";
+}
+
 export function fmtTokens(v) {
   if (!Number.isFinite(v) || v <= 0) return "0";
   const units = [
