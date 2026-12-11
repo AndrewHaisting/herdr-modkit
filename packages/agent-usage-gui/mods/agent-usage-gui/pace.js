@@ -49,6 +49,15 @@ export function fmtAgo(ms, now) {
   return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
 }
 
+// The sidebar glance shows a last-updated time only once limits are more than 5 minutes old.
+const SIDEBAR_AGO_MS = 5 * 60_000;
+
+export function sidebarAgo(limitsAt, now) {
+  if (!Number.isFinite(limitsAt) || limitsAt <= 0) return "";
+  if (now - limitsAt <= SIDEBAR_AGO_MS) return "";
+  return fmtAgo(limitsAt, now);
+}
+
 export function refreshTooltip(limitsAt, now, manualRefreshing = false) {
   if (manualRefreshing) return "Refreshing usage…";
   if (typeof limitsAt === "number" && Number.isFinite(limitsAt) && limitsAt > 0) {

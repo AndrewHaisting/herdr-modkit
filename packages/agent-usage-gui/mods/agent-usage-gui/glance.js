@@ -9,7 +9,7 @@ import {
   checking, shared, setShared, window as app,
 } from "herdr";
 import {
-  buildSidebarRows, buildSidebarPools, fmtResetShort, fmtAgo,
+  buildSidebarRows, buildSidebarPools, fmtResetShort, sidebarAgo,
   levelColor, windowTooltip, refreshTooltip,
 } from "./pace.js";
 import { AGENT_META } from "./reduce.js";
@@ -305,19 +305,17 @@ export default class Glance {
     return wrap.child(list);
   }
 
-  // Subtle last-updated timestamp (when limits have loaded) and the refresh button.
+  // Subtle last-updated timestamp (only once limits are more than 5 minutes old) and the refresh button.
   appendControls(t, line, now) {
-    if (this.limitsAt > 0) {
-      const ago = fmtAgo(this.limitsAt, now);
-      if (ago) {
-        line.child(
-          div()
-            .flex_none()
-            .text_size(10.5)
-            .text_color(t.dim)
-            .child(ago),
-        );
-      }
+    const ago = sidebarAgo(this.limitsAt, now);
+    if (ago) {
+      line.child(
+        div()
+          .flex_none()
+          .text_size(10.5)
+          .text_color(t.dim)
+          .child(ago),
+      );
     }
     line.child(this.refreshButton(t, now));
   }
