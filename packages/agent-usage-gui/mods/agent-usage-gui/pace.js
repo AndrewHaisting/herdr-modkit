@@ -49,17 +49,16 @@ export function fmtAgo(ms, now) {
   return `${d.getDate()} ${MONTHS_SHORT[d.getMonth()]}`;
 }
 
-// The sidebar glance shows a last-updated time only once limits are more than 5 minutes old.
-const SIDEBAR_AGO_MS = 5 * 60_000;
-
-export function sidebarAgo(limitsAt, now) {
-  if (!Number.isFinite(limitsAt) || limitsAt <= 0) return "";
-  if (now - limitsAt <= SIDEBAR_AGO_MS) return "";
+// Status label beside the sidebar glance refresh button: "Refreshing…" while a poll is in flight,
+// otherwise the relative last-updated time once limits have loaded.
+export function sidebarStatus(limitsAt, now, refreshing = false) {
+  if (refreshing) return "Refreshing…";
+  if (typeof limitsAt !== "number" || !Number.isFinite(limitsAt) || limitsAt <= 0) return "";
   return fmtAgo(limitsAt, now);
 }
 
-export function refreshTooltip(limitsAt, now, manualRefreshing = false) {
-  if (manualRefreshing) return "Refreshing usage…";
+export function refreshTooltip(limitsAt, now, refreshing = false) {
+  if (refreshing) return "Refreshing usage…";
   if (typeof limitsAt === "number" && Number.isFinite(limitsAt) && limitsAt > 0) {
     const ago = fmtAgo(limitsAt, now);
     if (ago) return `Refresh usage limits · updated ${ago}`;

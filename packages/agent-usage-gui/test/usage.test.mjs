@@ -17,7 +17,7 @@ import {
   fmtResetShort,
   windowTooltip,
   refreshTooltip,
-  sidebarAgo,
+  sidebarStatus,
   buildDialogRulers,
   fmtTokens,
   fmtMoney,
@@ -405,16 +405,20 @@ describe("pace.js", () => {
     assert.equal(refreshTooltip(null, now, false), "Refresh usage limits");
   });
 
-  it("shows the sidebar last-updated time only past 5 minutes", () => {
+  it("formats sidebar status text for idle and refreshing states", () => {
     const now = Date.parse("2026-12-10T20:00:00Z");
-    assert.equal(sidebarAgo(now - 20_000, now), "");
-    assert.equal(sidebarAgo(now - 60_000, now), "");
-    assert.equal(sidebarAgo(now - 5 * 60_000, now), "");
-    assert.equal(sidebarAgo(now - 7 * 60_000, now), "7m ago");
-    assert.equal(sidebarAgo(now - 3 * HOUR_MS, now), "3h ago");
-    assert.equal(sidebarAgo(0, now), "");
-    assert.equal(sidebarAgo(null, now), "");
+    assert.equal(sidebarStatus(now - 20_000, now, false), "just now");
+    assert.equal(sidebarStatus(now - 60_000, now, false), "1m ago");
+    assert.equal(sidebarStatus(now - 5 * 60_000, now, false), "5m ago");
+    assert.equal(sidebarStatus(now - 7 * 60_000, now, false), "7m ago");
+    assert.equal(sidebarStatus(now - 3 * HOUR_MS, now, false), "3h ago");
+    assert.equal(sidebarStatus(0, now, false), "");
+    assert.equal(sidebarStatus(null, now, false), "");
+    assert.equal(sidebarStatus(now - 20_000, now, true), "Refreshing…");
+    assert.equal(sidebarStatus(0, now, true), "Refreshing…");
+    assert.equal(sidebarStatus(null, now, true), "Refreshing…");
     assert.equal(refreshTooltip(now - 30_000, now, false), "Refresh usage limits · updated just now");
+    assert.equal(refreshTooltip(now - 30_000, now, true), "Refreshing usage…");
   });
 
   it("evaluates pace levels and formats tokens/money", () => {
