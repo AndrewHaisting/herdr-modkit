@@ -17,6 +17,7 @@ import {
   fmtResetShort,
   windowTooltip,
   refreshTooltip,
+  sidebarAgo,
   buildDialogRulers,
   fmtTokens,
   fmtMoney,
@@ -402,6 +403,18 @@ describe("pace.js", () => {
     assert.equal(refreshTooltip(now - 2 * 60_000, now, false), "Refresh usage limits · updated 2m ago");
     assert.equal(refreshTooltip(0, now, false), "Refresh usage limits");
     assert.equal(refreshTooltip(null, now, false), "Refresh usage limits");
+  });
+
+  it("shows the sidebar last-updated time only past 5 minutes", () => {
+    const now = Date.parse("2026-12-10T20:00:00Z");
+    assert.equal(sidebarAgo(now - 20_000, now), "");
+    assert.equal(sidebarAgo(now - 60_000, now), "");
+    assert.equal(sidebarAgo(now - 5 * 60_000, now), "");
+    assert.equal(sidebarAgo(now - 7 * 60_000, now), "7m ago");
+    assert.equal(sidebarAgo(now - 3 * HOUR_MS, now), "3h ago");
+    assert.equal(sidebarAgo(0, now), "");
+    assert.equal(sidebarAgo(null, now), "");
+    assert.equal(refreshTooltip(now - 30_000, now, false), "Refresh usage limits · updated just now");
   });
 
   it("evaluates pace levels and formats tokens/money", () => {
