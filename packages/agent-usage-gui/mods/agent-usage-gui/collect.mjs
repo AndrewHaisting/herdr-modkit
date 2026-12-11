@@ -6,8 +6,9 @@
 //
 // Flags:
 //   --home <dir>        Home directory to scan (default: os.homedir())
-//   --state <dir>       Cache/state dir (default: <home>/.local/state/agent-usage-gui)
-//   --no-state          Disable reading/writing cache files
+//   --state <dir>       State dir (default: <home>/.local/state/agent-usage-gui). The collector is
+//                       its only writer: agy-quota.json, snapshot.json (full mode), collect.lock
+//   --no-state          Disable reading/writing state files (no lock, cache, or snapshot)
 //   --limits            Fast poll mode: collect only current quota limits (skip transcripts)
 //   --force             Bypass cached Antigravity quota TTL
 //   --no-agy            Skip calling `agy usage --json`
@@ -27,6 +28,12 @@ const DOC_VERSION = 1;
 const HOURLY_DAYS = 8;
 const AGY_CACHE_TTL_MS = 2 * 60_000;
 const AGY_TIMEOUT_MS = 12_000;
+// State-dir lock: wait a little longer than one agy call; a lock older than LOCK_STALE_MS is abandoned.
+const LOCK_FILE = "collect.lock";
+const LOCK_WAIT_MS = 14_000;
+const LOCK_STALE_MS = 30_000;
+const LOCK_POLL_MS = 100;
+const SNAPSHOT_FILE = "snapshot.json";
 const TOP_SESSIONS = 50;
 const HEAD_BYTES = 256 * 1024;
 const CODEX_TAIL_BYTES = 512 * 1024;
@@ -178,6 +185,114 @@ function writeAtomic(file, data) {
     fs.writeFileSync(tmp, JSON.stringify(data));
     fs.renameSync(tmp, file);
   } catch { /* best-effort cache */ }
+}
+
+// ------------------------------------------------------------------ State-dir lock
+
+function lockWaitMs() {
+  const v = Number(process.env.AGENT_USAGE_LOCK_WAIT_MS);
+  return Number.isFinite(v) && v >= 0 ? v : LOCK_WAIT_MS;
+}
+
+function sleepSync(ms) {
+  Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
+}
+
+function pidAlive(pid) {
+  if (!Number.isInteger(pid) || pid <= 0) return false;
+  try {
+    process.kill(pid, 0);
+    return true;
+  } catch (e) {
+    return e.code === "EPERM";
+  }
+}
+
+function readLock(file) {
+  try {
+    const o = JSON.parse(fs.readFileSync(file, "utf8"));
+    return o && typeof o === "object" ? o : {};
+  } catch (e) {
+    return e.code === "ENOENT" ? null : {};
+  }
+}
+
+function lockIsStale(info) {
+  if (!info) return false;
+  if (typeof info.at !== "number" || Date.now() - info.at > LOCK_STALE_MS) return true;
+  return !pidAlive(info.pid);
+}
+
+// Take over a stale lock: rename it aside (only one taker's rename succeeds), confirm the renamed
+// file is the lock we judged stale, then delete it. If a fresh lock slipped in, try to put it back.
+function breakStaleLock(file, seen) {
+  const aside = `${file}.${process.pid}.${Date.now()}.stale`;
+  try { fs.renameSync(file, aside); } catch { return; }
+  const got = readLock(aside);
+  if (got && got.token !== seen.token && !lockIsStale(got)) {
+    try { fs.linkSync(aside, file); } catch { /* a newer lock exists; leave it */ }
+  }
+  try { fs.unlinkSync(aside); } catch { /* ignore */ }
+}
+
+// Acquire <stateDir>/collect.lock for `purpose` ("agy" or "snapshot"). Returns
+// { file, token, waitedOn } or null when the wait runs out (or the state dir can't be used).
+// `waitedOn` holds the purposes of live holders this run had to wait for.
+export function acquireLock(stateDir, purpose, waitMs = lockWaitMs()) {
+  const file = path.join(stateDir, LOCK_FILE);
+  try { fs.mkdirSync(stateDir, { recursive: true }); } catch { return null; }
+  const token = `${process.pid}-${Date.now()}-${Math.random().toString(36).slice(2)}`;
+  const deadline = Date.now() + waitMs;
+  const waitedOn = new Set();
+  for (;;) {
+    let fd;
+    try {
+      fd = fs.openSync(file, "wx");
+    } catch (e) {
+      if (e.code !== "EEXIST") return null;
+      const info = readLock(file);
+      if (lockIsStale(info)) {
+        breakStaleLock(file, info);
+        continue;
+      }
+      if (info) waitedOn.add(info.purpose ?? "agy");
+      if (Date.now() >= deadline) return null;
+      sleepSync(LOCK_POLL_MS);
+      continue;
+    }
+    try {
+      fs.writeSync(fd, JSON.stringify({ pid: process.pid, at: Date.now(), token, purpose }));
+    } finally {
+      fs.closeSync(fd);
+    }
+    return { file, token, waitedOn };
+  }
+}
+
+export function releaseLock(lock) {
+  if (!lock) return;
+  if (readLock(lock.file)?.token !== lock.token) return; // taken over: not ours to remove
+  try { fs.unlinkSync(lock.file); } catch { /* ignore */ }
+}
+
+function mtimeMs(file) {
+  try { return fs.statSync(file).mtimeMs; } catch { return 0; }
+}
+
+// Persist the printed document as the dashboard snapshot, unless a newer one is already there.
+export function writeSnapshot(stateDir, doc) {
+  if (!stateDir) return false;
+  const lock = acquireLock(stateDir, "snapshot");
+  if (!lock) return false;
+  try {
+    const file = path.join(stateDir, SNAPSHOT_FILE);
+    const cur = readJson(file);
+    if (typeof cur?.at === "number" && cur.at > doc.at) return false;
+    writeAtomic(file, doc);
+    return true;
+  } finally {
+    releaseLock(lock);
+  }
 }
 
 function walkJsonl(root, out, filterName = null) {
@@ -449,14 +564,45 @@ function findAgyBinary(home) {
   return null;
 }
 
-export function readAgyLimits({ home, stateDir, force, noAgy, agyCmd, now }) {
+const agyUsable = (c) => Boolean(c && (c.gemini || c.thirdParty));
+
+function agyFallback(cached, errMsg, now) {
+  if (agyUsable(cached)) return { ...cached, staleError: errMsg };
+  return { at: now, gemini: null, thirdParty: null, error: errMsg };
+}
+
+export function readAgyLimits({ home, stateDir, force, noAgy, agyCmd, now, startedAt = Date.now() }) {
   if (noAgy) return null;
   const cacheFile = stateDir ? path.join(stateDir, "agy-quota.json") : null;
-  const cached = cacheFile ? readJson(cacheFile) : null;
-  if (!force && cached && typeof cached.at === "number" && now - cached.at < AGY_CACHE_TTL_MS && (cached.gemini || cached.thirdParty)) {
-    return cached;
-  }
+  const fresh = (c) => !force && c && typeof c.at === "number" && now - c.at < AGY_CACHE_TTL_MS && agyUsable(c);
+  let cached = cacheFile ? readJson(cacheFile) : null;
+  if (fresh(cached)) return cached; // TTL hit: no lock needed
 
+  // Only the lock holder refreshes agy and writes the cache.
+  let lock = null;
+  if (cacheFile) {
+    lock = acquireLock(stateDir, "agy");
+    if (!lock || lock.waitedOn.has("agy")) {
+      // Another run was refreshing agy: use what it wrote, never call agy ourselves.
+      releaseLock(lock);
+      cached = readJson(cacheFile);
+      if (agyUsable(cached) && (mtimeMs(cacheFile) >= startedAt || fresh(cached))) return cached;
+      return agyFallback(
+        cached,
+        lock ? "concurrent agy refresh produced no reading" : "timed out waiting for another collector run",
+        now,
+      );
+    }
+    cached = readJson(cacheFile); // re-read under the lock
+  }
+  try {
+    return refreshAgy({ home, cacheFile, cached, agyCmd, now });
+  } finally {
+    releaseLock(lock);
+  }
+}
+
+function refreshAgy({ home, cacheFile, cached, agyCmd, now }) {
   let cmd, args;
   if (Array.isArray(agyCmd) && agyCmd.length > 0) {
     [cmd, ...args] = agyCmd;
@@ -470,10 +616,7 @@ export function readAgyLimits({ home, stateDir, force, noAgy, agyCmd, now }) {
   const r = spawnSync(cmd, args, { encoding: "utf8", timeout: AGY_TIMEOUT_MS, maxBuffer: 4 * 1024 * 1024 });
   if (r.error || r.status !== 0) {
     const errMsg = r.error ? r.error.message : (r.stderr || `exit ${r.status}`).trim().split("\n")[0];
-    if (cached && (cached.gemini || cached.thirdParty)) {
-      return { ...cached, staleError: errMsg };
-    }
-    return { at: now, gemini: null, thirdParty: null, error: errMsg };
+    return agyFallback(cached, errMsg, now);
   }
 
   try {
@@ -481,9 +624,7 @@ export function readAgyLimits({ home, stateDir, force, noAgy, agyCmd, now }) {
     if (parsed && cacheFile) writeAtomic(cacheFile, parsed);
     return parsed ?? cached ?? null;
   } catch (e) {
-    const errMsg = `unreadable agy usage output: ${e.message}`;
-    if (cached && (cached.gemini || cached.thirdParty)) return { ...cached, staleError: errMsg };
-    return { at: now, gemini: null, thirdParty: null, error: errMsg };
+    return agyFallback(cached, `unreadable agy usage output: ${e.message}`, now);
   }
 }
 
@@ -859,7 +1000,7 @@ export function collect(opts) {
   const { home, state: stateDir, limits: limitsOnly, force, noAgy, agyCmd, now } = opts;
 
   const claudeLim = readClaudeLimits(home);
-  const agyLim = readAgyLimits({ home, stateDir, force, noAgy, agyCmd, now });
+  const agyLim = readAgyLimits({ home, stateDir, force, noAgy, agyCmd, now, startedAt: t0 });
 
   if (limitsOnly) {
     const codexLim = readCodexLimitsFast(home);
@@ -974,7 +1115,7 @@ export function collect(opts) {
   sessionList.sort((a, b) => b.tok - a.tok);
   const topSessions = sessionList.slice(0, TOP_SESSIONS);
 
-  return {
+  const doc = {
     v: DOC_VERSION,
     at: now,
     tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
@@ -992,6 +1133,8 @@ export function collect(opts) {
       lines: claude.lines + codex.lines + agy.lines,
     },
   };
+  writeSnapshot(stateDir, doc);
+  return doc;
 }
 
 // ------------------------------------------------------------------ entrypoint

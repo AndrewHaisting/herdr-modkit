@@ -4,7 +4,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import {
-  exec, readTextFile, writeTextFile, home, appHome, checking,
+  exec, readTextFile, home, appHome, checking,
   spaces, panes, agents, theme, settings, run, props, nextCommand,
   closeOverlay, window as app,
 } from "herdr";
@@ -58,7 +58,6 @@ export default class AgentUsageGui extends View {
     this.scroll = ScrollHandle.new();
 
     this.data = null;
-    this.snapText = null;
     this.range = "week";
     this.agentFilter = null;
     this.projectFilter = null;
@@ -108,26 +107,11 @@ export default class AgentUsageGui extends View {
     try {
       const text = await readTextFile(SNAPSHOT());
       if (!text) return;
-      this.snapText = text;
       const doc = JSON.parse(text);
       if (doc?.v === 1 && Array.isArray(doc.rows)) {
         this.applyDoc(doc);
       }
     } catch { /* no snapshot yet */ }
-  }
-
-  async saveSnapshot(doc) {
-    const text = JSON.stringify(doc);
-    try {
-      await writeTextFile(SNAPSHOT(), text, this.snapText ?? null);
-      this.snapText = text;
-    } catch {
-      try {
-        const cur = await readTextFile(SNAPSHOT());
-        await writeTextFile(SNAPSHOT(), text, cur ?? null);
-        this.snapText = text;
-      } catch { /* ignore snapshot write failure */ }
-    }
   }
 
   applyDoc(doc) {
@@ -152,8 +136,7 @@ export default class AgentUsageGui extends View {
       }
       const doc = JSON.parse(r.stdout);
       this.applyDoc(doc);
-      this.lastCollect = Date.now();
-      await this.saveSnapshot(doc);
+      this.lastCollect = Date.now(); // collect.mjs persists snapshot.json itself
     } catch (e) {
       this.error = String(e?.message ?? e).split("\n")[0];
     } finally {
