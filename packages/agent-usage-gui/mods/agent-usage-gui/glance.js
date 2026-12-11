@@ -9,7 +9,7 @@ import {
   checking, shared, setShared, window as app,
 } from "herdr";
 import {
-  buildSidebarRows, buildSidebarPools, fmtResetShort, sidebarAgo,
+  buildSidebarRows, buildSidebarPools, fmtResetShort, sidebarStatus,
   levelColor, windowTooltip, refreshTooltip,
 } from "./pace.js";
 import { AGENT_META } from "./reduce.js";
@@ -132,7 +132,7 @@ export default class Glance {
     this.pollStartedAt = Date.now();
     this.manualRefreshing = force;
     this.error = null;
-    if (force) cx.notify();
+    cx.notify();
     try {
       const args = [COLLECT(), "--limits"];
       if (force) args.push("--force");
@@ -204,8 +204,10 @@ export default class Glance {
       );
   }
 
-  refreshButton(t, now) {
-    const tip = refreshTooltip(this.limitsAt, now, this.manualRefreshing);
+  refreshButton(t, now, { rail = false } = {}) {
+    const inFlight = this.pollInFlight(now);
+    if (this.manualRefreshing && !inFlight) this.manualRefreshing = false;
+    const tip = refreshTooltip(this.limitsAt, now, inFlight);
     const btn = div()
       .id("aug-side-refresh")
       .size(18)
@@ -219,17 +221,20 @@ export default class Glance {
         cx.stop_propagation();
         if (!this.manualRefreshing) cx.spawn(async (cx) => this.poll(cx, true));
       });
-    if (this.manualRefreshing && !this.pollInFlight(now)) this.manualRefreshing = false;
     if (this.manualRefreshing) {
       return btn
         .tooltip(tip)
         .child(svg("mods/workspace-chrome/spinner.svg").size(12).spin(900));
     }
+    let icon = svg(`mods/${MOD}/refresh.svg`).size(12);
+    if (rail && inFlight) {
+      icon = icon.loop("opacity", { from: 0.35, to: 1, period: 1400 });
+    }
     return btn
       .cursor_pointer()
       .hover((st) => st.bg(t.hover).text_color(t.foreground))
       .tooltip(tip)
-      .child(svg(`mods/${MOD}/refresh.svg`).size(12));
+      .child(icon);
   }
 
   render() {
@@ -305,16 +310,16 @@ export default class Glance {
     return wrap.child(list);
   }
 
-  // Subtle last-updated timestamp (only once limits are more than 5 minutes old) and the refresh button.
+  // Subtle status label ("Refreshing…" while a poll is in flight, else relative last-updated time) and refresh button.
   appendControls(t, line, now) {
-    const ago = sidebarAgo(this.limitsAt, now);
-    if (ago) {
+    const status = sidebarStatus(this.limitsAt, now, this.pollInFlight(now));
+    if (status) {
       line.child(
         div()
           .flex_none()
           .text_size(10.5)
           .text_color(t.dim)
-          .child(ago),
+          .child(status),
       );
     }
     line.child(this.refreshButton(t, now));
@@ -381,7 +386,7 @@ export default class Glance {
     if (!rows.length) {
       return col
         .child(div().text_size(11).text_color(t.dim).child("—"))
-        .child(this.refreshButton(t, now));
+        .child(this.refreshButton(t, now, { rail: true }));
     }
 
     for (const row of rows.slice(0, 3)) {
@@ -408,6 +413,6 @@ export default class Glance {
           .child(div().w(28).child(this.barTrack(t, row, 2, 0))),
       );
     }
-    return col.child(this.refreshButton(t, now));
+    return col.child(this.refreshButton(t, now, { rail: true }));
   }
 }
