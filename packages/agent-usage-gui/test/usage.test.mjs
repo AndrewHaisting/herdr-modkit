@@ -367,7 +367,19 @@ describe("pace.js", () => {
     const clock = `${String(d.getHours()).padStart(2, "0")}:${String(d.getMinutes()).padStart(2, "0")}`;
     assert.equal(fmtResetShort(later, now), `${["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][d.getDay()]} ${clock}`);
     assert.equal(fmtResetShort(null, now), "—");
-    assert.equal(fmtResetShort(now - 1000, now), "—");
+    assert.equal(fmtResetShort(now - 1000, now), "reset");
+  });
+
+  it("flags a window whose reset already passed as expired", () => {
+    const now = Date.parse("2026-12-11T06:26:00Z");
+    const ev = evaluateLimit(45, now - 6 * 60_000, FIVE_HOUR_MS, now);
+    assert.equal(ev.expired, true);
+    assert.equal(ev.resets, null);
+    assert.equal(ev.evenPct, null);
+    assert.match(ev.words, /window reset/);
+    assert.match(windowTooltip("Claude", "5h", ev, now), /window reset · 45% was the last reading/);
+    assert.equal(evaluateLimit(45, now + HOUR_MS, FIVE_HOUR_MS, now).expired, false);
+    assert.equal(evaluateLimit(45, null, FIVE_HOUR_MS, now).expired, false);
   });
 
   it("builds per-window sidebar tooltips", () => {

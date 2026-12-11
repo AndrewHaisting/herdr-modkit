@@ -87,12 +87,15 @@ export function fmtMoney(v, est = false) {
 
 /**
  * Evaluates a single quota window (weekly or 5h).
- * Returns { pct, evenPct, projected, runsOutAt, level, words, resets, windowMs, danger }.
+ * Returns { pct, evenPct, projected, runsOutAt, level, words, resets, expired, windowMs, danger }.
+ * `expired` is true when the reading's reset time has already passed: pct is from the previous
+ * window and the source hasn't reported the new one yet.
  */
 export function evaluateLimit(pct, resets, windowMs, now) {
   if (typeof pct !== "number" || !Number.isFinite(pct)) return null;
   const clamped = Math.max(0, Math.min(100, pct));
   const hasReset = Number.isFinite(resets) && resets > now;
+  const expired = Number.isFinite(resets) && resets <= now;
   const elapsed = hasReset ? Math.max(0, windowMs - (resets - now)) : null;
   const evenPct = elapsed !== null ? Math.max(0, Math.min(100, (elapsed / windowMs) * 100)) : null;
 
@@ -119,7 +122,9 @@ export function evaluateLimit(pct, resets, windowMs, now) {
 
   const resetStr = hasReset ? fmtReset(resets, now) : null;
   let words;
-  if (clamped >= 100) {
+  if (expired) {
+    words = "window reset · awaiting new reading";
+  } else if (clamped >= 100) {
     words = resetStr ? `dry · resets ${resetStr}` : "limit reached";
   } else if (clamped === 0) {
     words = resetStr ? `0% · resets ${resetStr}` : "unused";
@@ -145,6 +150,7 @@ export function evaluateLimit(pct, resets, windowMs, now) {
     level,
     words,
     resets: hasReset ? resets : null,
+    expired,
     windowMs,
     danger,
   };
@@ -263,9 +269,11 @@ export function buildSidebarRows(limits, now) {
   return rows;
 }
 
-/** Short reset label for the sidebar: countdown under 24h, else weekday + clock; "—" when unknown. */
+/** Short reset label for the sidebar: countdown under 24h, else weekday + clock; "reset" once the
+ * reset time has passed (the reading predates the new window); "—" when unknown. */
 export function fmtResetShort(resets, now) {
-  if (!Number.isFinite(resets) || resets <= now) return "—";
+  if (!Number.isFinite(resets)) return "—";
+  if (resets <= now) return "reset";
   const left = resets - now;
   if (left < DAY_MS) return fmtDuration(left);
   return `${WEEKDAYS_SHORT[new Date(resets).getDay()]} ${fmtClock(resets)}`;
@@ -274,6 +282,7 @@ export function fmtResetShort(resets, now) {
 /** Tooltip for one sidebar window: "Claude 7d · 25% used · even pace 18% · ~38% at reset · resets 21:00". */
 export function windowTooltip(label, tag, ev, now) {
   if (!ev) return `${label} ${tag} · no data`;
+  if (ev.expired) return `${label} ${tag} · window reset · ${Math.round(ev.pct)}% was the last reading, awaiting the new window`;
   const parts = [`${label} ${tag}`, `${Math.round(ev.pct)}% used`];
   if (ev.evenPct !== null) parts.push(`even pace ${Math.round(ev.evenPct)}%`);
   if (ev.projected !== null && ev.pct < 100) parts.push(`~${Math.round(ev.projected)}% at reset`);
