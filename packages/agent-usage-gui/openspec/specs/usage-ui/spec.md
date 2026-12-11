@@ -18,22 +18,30 @@ The package SHALL register `agent-usage-gui` as a Herdr dialog overlay (`width: 
 - **THEN** the mod delegates initialization and rendering to the compact sidebar glance view
 
 ### Requirement: Sidebar widget data lifecycle and cross-view sync
-On init (skipped during `herdr-app check`), the sidebar widget SHALL restore limits from shared state (`agent-usage-gui.limits`) or `~/.local/state/agent-usage-gui/snapshot.json`, then run `collect.mjs --limits`. It SHALL poll `--limits` every 60 seconds while the window is active and visible, sync newer limits via shared state, and run `--limits --force` on refresh click without opening the dialog.
+On init (skipped during `herdr-app check`), the sidebar widget SHALL restore limits from shared state (`agent-usage-gui.limits`) or `~/.local/state/agent-usage-gui/snapshot.json`, then run `collect.mjs --limits`. It SHALL poll `--limits` every 60 seconds while active and visible, sync newer limits via shared state, and run `--limits --force` on refresh click without opening the dialog. Background polls SHALL run silently without showing the spinner; only manual refresh clicks SHALL display the spinner.
 
 #### Scenario: Dialog collection refreshes the sidebar without waiting for the 60s poll
 - **WHEN** the dialog completes a full collection and publishes newer limits to `agent-usage-gui.limits`
 - **THEN** the sidebar widget updates its rows from shared state on its next render
 
+#### Scenario: Background poll does not show the refresh spinner
+- **WHEN** an init or 60-second background `--limits` poll is in flight and the sidebar re-renders
+- **THEN** the refresh button continues to show the static refresh icon rather than the spinner
+
 #### Scenario: Manual refresh does not open the dialog
 - **WHEN** the user clicks the refresh button in the sidebar widget
-- **THEN** click propagation is stopped, a forced `--limits --force` poll runs, and the dialog does not open
+- **THEN** click propagation is stopped, the refresh button displays the spinner until the forced `--limits --force` poll finishes, and the dialog does not open
 
 ### Requirement: Sidebar collapsed rail layout
-When the sidebar layout width is narrower than `160px`, the sidebar widget SHALL render a compact vertical rail showing up to 3 agent rows (icon, rounded percentage, and thin track) above the refresh button. Clicking elsewhere on the rail SHALL open the full dialog.
+When the sidebar layout width is narrower than `160px`, the sidebar widget SHALL render a compact vertical rail showing up to 3 agent rows (icon, rounded percentage, and thin track) above the refresh button, with bottom padding (`8px`) beneath the rail content. The refresh button tooltip SHALL include the relative last-updated time when limits have been loaded. Clicking elsewhere on the rail SHALL open the full dialog.
 
 #### Scenario: Collapsed sidebar switches to rail mode
 - **WHEN** the sidebar column width is narrower than `160px`
 - **THEN** the widget renders the vertical rail layout instead of expanded rows
+
+#### Scenario: Rail refresh button tooltip shows last-updated time
+- **WHEN** limits were updated 2 minutes ago and the user hovers the refresh button in rail mode
+- **THEN** the tooltip displays the relative last-updated time (e.g., `Refresh usage limits · updated 2m ago`)
 
 ### Requirement: Full usage dialog lifecycle and commands
 On init (skipped during `herdr-app check`), the dialog SHALL restore `~/.local/state/agent-usage-gui/snapshot.json` if valid (`v: 1`), run a full `collect.mjs` scan, persist the snapshot, and auto-refresh every 3 minutes while active and visible. It SHALL also handle mod commands `"refresh"` and range IDs (`"day"`, `"week"`, `"month"`, `"all"`).
@@ -68,7 +76,7 @@ Below the chart, the dialog SHALL render a 3-column breakdown — Projects (up t
 - **THEN** the mod runs `space.select` for that space and closes the dialog overlay without toggling `projectFilter`
 
 ### Requirement: Sidebar expanded pool layout
-When the sidebar layout width is at least `160px`, the sidebar widget SHALL render, for each sidebar pool, a name line (agent icon and label) above a row holding the pool's 5h window on the left and its 7d window on the right, in equal halves.
+When the sidebar layout width is at least `160px`, the sidebar widget SHALL render, for each sidebar pool, a name line (agent icon and label) above a row holding the pool's 5h window on the left and its 7d window on the right, in equal halves. The expanded container SHALL include extra bottom padding (`14px` on the outer wrapper plus `2px` on the list, vs `6px` top wrapper padding) so the bottom quota bar has clear breathing room above the lower edge of the sidebar block.
 
 #### Scenario: Both windows are visible for every agent
 - **WHEN** limits contain Claude (5h `25%`, 7d `40%`) and Codex (short `10%`, 7d `55%`)
@@ -98,7 +106,11 @@ Each window in the expanded sidebar SHALL show its tag, rounded percentage colou
 - **THEN** a tooltip shows the used percentage, even-pace percentage, projected percentage at reset when known, and the reset time
 
 ### Requirement: Sidebar expanded controls
-The first pool's name line SHALL end with a pulsing count of `working` agents when > 0 and the refresh button. With no pools, the widget SHALL show the loading or error text with the refresh button. Clicking elsewhere on the widget SHALL open the full dialog.
+The first pool's name line SHALL end with a subtle relative last-updated timestamp (formatted via `fmtAgo`, omitted before limits are loaded) and the refresh button; it SHALL NOT display a working-agent dot or count. The refresh button tooltip SHALL include the relative last-updated time when known. With no pools, the widget SHALL show the loading or error text with the refresh button. Clicking elsewhere on the widget SHALL open the full dialog.
+
+#### Scenario: First pool line shows last-updated time and refresh button without working-agent indicator
+- **WHEN** the expanded sidebar shows at least one pool and limits were last updated 1 minute ago
+- **THEN** the right end of the first pool's name line shows `1m ago` in dim text beside the refresh button, and no pulsing working-agent dot or count is rendered
 
 #### Scenario: Refresh button stays reachable
 - **WHEN** the expanded sidebar shows at least one pool
