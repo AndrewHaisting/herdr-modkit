@@ -28,6 +28,7 @@ import {
   FIVE_HOUR_MS,
   HOUR_MS,
 } from "../mods/agent-usage-gui/pace.js";
+import { buildQuotaWindows } from "../mods/agent-usage-gui/quota-windows.js";
 import {
   prepareDoc,
   buildRangeView,
@@ -265,6 +266,30 @@ INSERT INTO conversation_summaries VALUES ('${convId}', 'Build usage mod', '["fi
     }
   });
 
+  it("keeps 28 complete days and distinguishes repeated local hours", () => {
+    const home = mkTempHome();
+    const previousTZ = process.env.TZ;
+    process.env.TZ = "America/Chicago";
+    try {
+      const timestamps = ["2026-10-04T12:00:00-05:00", "2026-10-05T12:00:00-05:00",
+        "2026-11-01T01:15:00-05:00", "2026-11-01T01:15:00-06:00"];
+      writeFile(path.join(home, ".claude", "projects", "project", "session.jsonl"),
+        timestamps.map((timestamp, i) => JSON.stringify({
+          type: "assistant", timestamp, cwd: "/Users/test/project",
+          message: { id: `msg-${i}`, model: "claude-opus-5-5", usage: { output_tokens: 100 } },
+        })).join("\n"));
+      const doc = collect({ home, noState: true, noAgy: true, now: Date.parse("2026-11-02T12:00:00-06:00") });
+      assert.equal(doc.rows[0].h, null);
+      assert.equal(doc.rows[1].h, 12);
+      const recent = prepareDoc(doc).rows.slice(-2);
+      assert.equal(recent[1].t - recent[0].t, HOUR_MS);
+    } finally {
+      if (previousTZ === undefined) delete process.env.TZ;
+      else process.env.TZ = previousTZ;
+      fs.rmSync(home, { recursive: true, force: true });
+    }
+  });
+
   it("outputs JSON when executed through a symlinked mod directory", () => {
     const tmp = mkTempHome();
     try {
@@ -306,6 +331,9 @@ describe("pace.js", () => {
     const tpCard = dialogZero.find((r) => r.id === "agy-3p-week");
     assert.ok(tpCard);
     assert.equal(tpCard.subdued, true);
+    const quotaPool = buildQuotaWindows({ now, limits: baseLimits, rows: [] }).find(r => r.id === "agy-3p");
+    assert.equal(quotaPool.subdued, true);
+    assert.equal(quotaPool.fiveHour.pct, 0);
 
     // When 3P > 0%, sidebar includes it too
     const activeLimits = structuredClone(baseLimits);

@@ -24,9 +24,10 @@ function card(pool, weekly, t, now) {
   const box = v_flex().relative().flex_1().min_w(0).rounded(10).border_1().border_color(t.border)
     .bg(fade(t.foreground, 0.025)).px(16).py(14);
   const head = h_flex().items_center().gap(9)
-    .child(agentIcon(pool.agent, 14))
-    .child(div().min_w(0).truncate().text_size(14).font_semibold()
-      .child(pool.sub ? `${pool.title} · ${pool.sub}` : pool.title))
+    .child(h_flex().min_w(0).items_center().gap(7)
+      .child(agentIcon(pool.agent, 14))
+      .child(div().min_w(0).truncate().text_size(14).font_semibold()
+        .child(pool.sub ? `${pool.title} · ${pool.sub}` : pool.title)))
     .child(div().flex_none().text_size(13).font_semibold().text_color(t.muted).child(duration))
     .child(div().flex_1())
     .child(div().min_w(0).truncate().text_right().text_size(13).text_color(color).child(status));

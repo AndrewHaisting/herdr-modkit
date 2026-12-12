@@ -291,7 +291,7 @@ function rememberExhaustion(doc, previous) {
   for (const path of paths) {
     const get = limits => path.reduce((obj, key) => obj?.[key], limits);
     const win = get(doc.limits);
-    if (!(win?.resets > doc.at)) continue;
+    if (!Number.isFinite(win?.pct) || !(win.resets > doc.at)) continue;
     const old = get(previous?.limits);
     const sameWindow = old?.resets === win.resets;
     if (win.pct < 100) {

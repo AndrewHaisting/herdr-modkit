@@ -14,3 +14,7 @@ Dashboard quota charts SHALL anchor estimated hourly consumption to the provider
 #### Scenario: Partial hours and daylight saving
 - **WHEN** a weekly window intersects partial hours or a daylight saving transition
 - **THEN** each local slot contributes in proportion to its actual elapsed time
+
+#### Scenario: Unused Antigravity third-party pool has a weekly reading
+- **WHEN** neither third-party window has usage and the weekly reading is available
+- **THEN** the dashboard shows the pool subdued and displays both available readings
