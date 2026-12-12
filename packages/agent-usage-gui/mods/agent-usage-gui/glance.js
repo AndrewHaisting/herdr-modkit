@@ -42,6 +42,7 @@ const bySlotStable = (list) =>
 
 export function agentIcon(agent, size) {
   const path = AGENT_META[agent]?.icon ?? "mods/agent-usage-gui/claude.svg";
+  if (agent === "codex") return svg(path).size(size).flex_none().text_color("#ffffff").opacity(0.8);
   return image(path).w(size).h(size).flex_none();
 }
 

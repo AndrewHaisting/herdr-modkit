@@ -46,7 +46,7 @@ export function buildQuotaWindows(data, now = data.now) {
   };
   const isGemini = r => /gemini/i.test(r.model);
   add("claude", "claude", "Claude", null, claude?.fiveHour, claude?.week, claude?.at);
-  add("codex", "codex", "Codex", codex?.plan, codex?.short, codex?.week, codex?.at);
+  add("codex", "codex", "ChatGPT", codex?.plan, codex?.short, codex?.week, codex?.at);
   add("agy-gemini", "antigravity", "Antigravity", "Gemini", gemini?.fiveHour, gemini?.week, at, isGemini);
   add("agy-3p", "antigravity", "Antigravity", "Claude/GPT",
     used3P || Number.isFinite(thirdParty?.week?.pct) ? thirdParty?.fiveHour : null, thirdParty?.week, at, r => !isGemini(r), !used3P);

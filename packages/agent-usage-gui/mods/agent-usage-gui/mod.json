@@ -8,7 +8,7 @@
   },
   "palette": [
     {
-      "title": "Agent Usage (Claude, Codex, Antigravity)",
+      "title": "Agent Usage (Claude, ChatGPT, Antigravity)",
       "command": "mod.open",
       "args": {
         "name": "agent-usage-gui"
