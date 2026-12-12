@@ -8,11 +8,11 @@ function makeWindow(rows, key, windowMs, reading, sampledAt, now) {
   const start = resets - windowMs;
   const resetUnknown = !Number.isFinite(resets) || resets <= 0;
   const w = { key, windowMs, start, resets, now, pct: ev.pct, ev, resetUnknown };
-  if (resetUnknown || ev.expired || now < start) return w;
+  if (resetUnknown || ev.expired) return w;
 
   const observed = reading.usedUpAt ?? sampledAt ?? now;
   w.usedUpAt = w.pct >= 100 ? Math.max(start, Math.min(now, observed)) : null;
-  const end = w.usedUpAt ?? now;
+  const end = Math.max(start, w.usedUpAt ?? now);
   const hours = rows.filter(r => r.t != null && r.t < end && r.t + HOUR_MS > start);
   const weight = r => r.cost > 0 ? r.cost : r.T / 1e6;
   const accumulated = t => hours.reduce((sum, r) =>
@@ -49,6 +49,6 @@ export function buildQuotaWindows(data, now = data.now) {
   add("codex", "codex", "Codex", codex?.plan, codex?.short, codex?.week, codex?.at);
   add("agy-gemini", "antigravity", "Antigravity", "Gemini", gemini?.fiveHour, gemini?.week, at, isGemini);
   add("agy-3p", "antigravity", "Antigravity", "Claude/GPT",
-    used3P ? thirdParty?.fiveHour : null, thirdParty?.week, at, r => !isGemini(r), !used3P);
+    used3P || Number.isFinite(thirdParty?.week?.pct) ? thirdParty?.fiveHour : null, thirdParty?.week, at, r => !isGemini(r), !used3P);
   return pools;
 }
