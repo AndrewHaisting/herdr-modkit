@@ -25,7 +25,7 @@ const EXEC_TIMEOUT_MS = 20_000;
 const POLL_STUCK_MS = EXEC_TIMEOUT_MS + 10_000;
 
 export function agentIcon(agent, size) {
-  const path = AGENT_META[agent]?.icon ?? "icons/claude.svg";
+  const path = AGENT_META[agent]?.icon ?? "mods/agent-usage-gui/claude.svg";
   return image(path).w(size).h(size).flex_none();
 }
 

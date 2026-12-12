@@ -6,9 +6,9 @@ import { DAY_MS, HOUR_MS } from "./pace.js";
 export const AGENTS = ["claude", "codex", "antigravity"];
 
 export const AGENT_META = {
-  claude: { id: "claude", label: "Claude", short: "Claude", color: "#e3814f", icon: "icons/claude.svg" },
-  codex: { id: "codex", label: "Codex", short: "Codex", color: "#22a99a", icon: "icons/codex.svg" },
-  antigravity: { id: "antigravity", label: "Antigravity", short: "AGY", color: "#5b8def", icon: "icons/antigravity.svg" },
+  claude: { id: "claude", label: "Claude", short: "Claude", color: "#e3814f", icon: "mods/agent-usage-gui/claude.svg" },
+  codex: { id: "codex", label: "Codex", short: "Codex", color: "#22a99a", icon: "mods/agent-usage-gui/codex.svg" },
+  antigravity: { id: "antigravity", label: "Antigravity", short: "AGY", color: "#5b8def", icon: "mods/agent-usage-gui/agy.svg" },
 };
 
 export const RANGES = [

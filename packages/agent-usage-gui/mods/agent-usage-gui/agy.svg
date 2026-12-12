@@ -1,0 +1,19 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <defs>
+    <linearGradient id="spectrum" x1="0%" y1="68%" x2="100%" y2="32%">
+      <stop stop-color="#439BFF"/>
+      <stop offset=".33" stop-color="#608BFF"/>
+      <stop offset=".56" stop-color="#B282FA"/>
+      <stop offset=".78" stop-color="#FF747A"/>
+      <stop offset="1" stop-color="#FFC654"/>
+    </linearGradient>
+    <linearGradient id="tip" x1="35%" x2="65%" y2="100%">
+      <stop stop-color="#FFD455"/>
+      <stop offset=".36" stop-color="#FF8A50" stop-opacity="0"/>
+      <stop offset=".74" stop-color="#60E0BE" stop-opacity="0"/>
+      <stop offset="1" stop-color="#42E3AF"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#spectrum)" d="M12 1C5 1 6 15 1 20.5C-1 23 1 24 3 22.5C8 19 8 13 12 13S16 19 21 22.5C23 24 25 23 23 20.5C18 15 19 1 12 1Z"/>
+  <path fill="url(#tip)" d="M12 1C5 1 6 15 1 20.5C-1 23 1 24 3 22.5C8 19 8 13 12 13S16 19 21 22.5C23 24 25 23 23 20.5C18 15 19 1 12 1Z"/>
+</svg>
