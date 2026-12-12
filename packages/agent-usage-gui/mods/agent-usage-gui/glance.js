@@ -5,7 +5,7 @@
 import { div, image, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
 import {
-  exec, readTextFile, home, appHome, theme, settings, layout, run,
+  exec, readTextFile, home, appHome, theme, settings, layout, props, run,
   checking, shared, setShared, window as app,
 } from "herdr";
 import {
@@ -241,8 +241,23 @@ export default class Glance {
     this.syncShared(Date.now());
     const t = theme();
     const width = sidebarWidth();
-    if (width < 160) return this.renderRail(t);
-    return this.renderExpanded(t);
+    const content = width < 160 ? this.renderRail(t) : this.renderExpanded(t);
+    return v_flex()
+      .size_full()
+      .justify_center()
+      .cursor_pointer()
+      .hover((st) => st.bg(t.hover))
+      .on_click(() => this.openDialog())
+      .child(
+        content.flex_none().w_full().on_size_change(({ height }) => {
+          const id = props()?.block ?? MOD;
+          const block = findNode(layout(), id);
+          const px = Math.ceil(height / (settings()?.zoom ?? 1));
+          if (block?.content?.mod === MOD && px > 0 && block.size?.px !== px) {
+            run("layout.resize", { id, px });
+          }
+        }),
+      );
   }
 
   renderExpanded(t) {
@@ -250,14 +265,9 @@ export default class Glance {
     const now = Date.now();
     const wrap = v_flex()
       .id("aug-side")
-      .size_full()
       .px(14)
       .pt(6)
-      .pb(14)
-      .justify_center()
-      .cursor_pointer()
-      .hover((st) => st.bg(t.hover))
-      .on_click(() => this.openDialog());
+      .pb(14);
 
     if (!pools.length) {
       return wrap.child(
@@ -374,14 +384,9 @@ export default class Glance {
     const mono = monoFont();
     const col = v_flex()
       .id("aug-rail")
-      .size_full()
       .items_center()
-      .justify_center()
       .gap(3)
-      .pb(8)
-      .cursor_pointer()
-      .hover((st) => st.bg(t.hover))
-      .on_click(() => this.openDialog());
+      .pb(8);
 
     if (!rows.length) {
       return col
