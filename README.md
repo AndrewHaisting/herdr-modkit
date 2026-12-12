@@ -7,7 +7,6 @@ A cellar of [Herdr](https://herdr.dev) mods. Have a look around, take what you n
 | Mod | What it does |
 | --- | --- |
 | [agent-usage-gui](packages/agent-usage-gui) | Track quotas, pace, tokens, projects, models, and activity across Claude Code, Codex, and Antigravity (`agy`). |
-| [cellar-openspec-gui](packages/cellar-openspec-gui) | Read and review OpenSpec changes in a pane right next to the agent that's writing them. |
 | [fork-session](packages/fork-session) | Press Cmd+Shift+T in a Claude Code or Codex tab to fork its conversation into a new tab. |
 | [herdr-usage](packages/herdr-usage) | Open a placeholder panel from Herdr’s command palette. |
 | [tab-namer](packages/tab-namer) | Keeps each Claude Code, Codex and Antigravity (`agy`) tab named after what the session is doing now. Agent hooks, no mod. |
@@ -19,7 +18,7 @@ More as they get made.
 ```sh
 git clone git@github.com:AndrewHaisting/herdr-modkit.git && cd herdr-modkit
 ./cellar                                 # see what's here
-./cellar install cellar-openspec-gui     # take one
+./cellar install agent-usage-gui         # take one
 ```
 
 - By default, mods get linked into `~/.config/herdr-app/mods`, so a `git pull` keeps them fresh.

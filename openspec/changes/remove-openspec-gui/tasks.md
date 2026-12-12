@@ -1,0 +1,3 @@
+- [x] Remove the viewer and update the catalog and example.
+- [x] Preserve installer coverage and verify discovery and rejection.
+- [x] Validate the change and review remaining references.
