@@ -45,7 +45,7 @@ To add the sidebar widget to your layout (for example in `~/.config/herdr-app/la
 }
 ```
 
-The widget needs about 60px per agent pool: about `136` for two agents and `196` for three.
+The initial height is 136px. The widget resizes its layout block to fit the visible pools or the collapsed rail. If you use a different block ID, pass it as `props.block`.
 
 ## Test
 
