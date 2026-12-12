@@ -7,7 +7,7 @@ export const AGENTS = ["claude", "codex", "antigravity"];
 
 export const AGENT_META = {
   claude: { id: "claude", label: "Claude", short: "Claude", color: "#e3814f", icon: "mods/agent-usage-gui/claude.svg" },
-  codex: { id: "codex", label: "Codex", short: "Codex", color: "#22a99a", icon: "mods/agent-usage-gui/codex.svg" },
+  codex: { id: "codex", label: "ChatGPT", short: "ChatGPT", color: "#22a99a", icon: "mods/agent-usage-gui/codex.svg" },
   antigravity: { id: "antigravity", label: "Antigravity", short: "AGY", color: "#5b8def", icon: "mods/agent-usage-gui/agy.svg" },
 };
 

@@ -221,11 +221,11 @@ export function buildSidebarRows(limits, now) {
       rows.push({
         id: "codex",
         agent: "codex",
-        label: "Codex",
+        label: "ChatGPT",
         windowTag: picked.isShort ? fmtDuration(x.short.windowMs || FIVE_HOUR_MS) : "7d",
         stale: false,
         ...picked.ev,
-        tooltip: `Codex ${picked.isShort ? "short" : "week"} · ${Math.round(picked.ev.pct)}% · ${picked.ev.words}`,
+        tooltip: `ChatGPT ${picked.isShort ? "short" : "week"} · ${Math.round(picked.ev.pct)}% · ${picked.ev.words}`,
       });
     }
   }
@@ -323,7 +323,7 @@ export function buildSidebarPools(limits, now) {
   }
   if (limits.codex) {
     const x = limits.codex;
-    push("codex", "codex", "Codex", ev(x.short, x.short?.windowMs || FIVE_HOUR_MS), ev(x.week, WEEK_MS), false);
+    push("codex", "codex", "ChatGPT", ev(x.short, x.short?.windowMs || FIVE_HOUR_MS), ev(x.week, WEEK_MS), false);
   }
   const agy = limits.antigravity;
   if (agy?.gemini) {
@@ -359,10 +359,10 @@ export function buildDialogRulers(limits, now) {
   }
   if (limits.codex) {
     const x = limits.codex;
-    if (x.week) push("codex-week", "codex", "Codex", x.plan ? `Weekly · ${x.plan}` : "Weekly", evaluateLimit(x.week.pct, x.week.resets, WEEK_MS, now));
+    if (x.week) push("codex-week", "codex", "ChatGPT", x.plan ? `Weekly · ${x.plan}` : "Weekly", evaluateLimit(x.week.pct, x.week.resets, WEEK_MS, now));
     if (x.short) {
       const label = x.short.windowMinutes === 300 ? "5-hour" : fmtDuration(x.short.windowMs || FIVE_HOUR_MS);
-      push("codex-short", "codex", "Codex", label, evaluateLimit(x.short.pct, x.short.resets, x.short.windowMs || FIVE_HOUR_MS, now));
+      push("codex-short", "codex", "ChatGPT", label, evaluateLimit(x.short.pct, x.short.resets, x.short.windowMs || FIVE_HOUR_MS, now));
     }
   }
   if (limits.antigravity?.gemini) {
