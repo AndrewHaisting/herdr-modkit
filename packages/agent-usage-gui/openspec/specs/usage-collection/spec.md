@@ -91,11 +91,15 @@ The collector SHALL normalize session working directories by stripping `/.claude
 - **THEN** its normalized project path is `/Users/me/repos/app`
 
 ### Requirement: Row bucketing and session summary output
-In full mode, the collector SHALL aggregate events into chronologically sorted `rows` keyed by `(local date, hour or null, agent, project, model, sub)`, keeping local hour `h` for the last 8 local days and `h: null` for older dates. It SHALL also emit `sessionCount` and `sessions` with up to the 50 largest sessions by total tokens, including each session's dominant model and subagent token fraction.
+In full mode, the collector SHALL aggregate events into chronologically sorted `rows` keyed by `(local date, hour start or null, agent, project, model, sub)`, keeping local hour `h` for the today and the previous 28 complete local days and `h: null` for older dates. It SHALL also emit `sessionCount` and `sessions` with up to the 50 largest sessions by total tokens, including each session's dominant model and subagent token fraction.
 
 #### Scenario: Recent events retain hourly granularity while older events collapse to daily
-- **WHEN** events occur today and 15 days ago for the same agent, project, and model
-- **THEN** today's row has a numeric hour `h` and the 15-day-old row has `h: null`
+- **WHEN** events occur today and 29 days ago for the same agent, project, and model
+- **THEN** today's row has a numeric hour `h` and the 29-day-old row has `h: null`
+
+#### Scenario: Local hour repeats at a daylight-saving transition
+- **WHEN** two distinct elapsed hours share a local hour label
+- **THEN** their hourly rows carry distinct timestamps
 
 ### Requirement: One collector writes the state directory at a time
 When state is enabled, the collector SHALL hold an exclusive lock in the state directory (`<state>/collect.lock`) while it refreshes Antigravity quotas or writes any state file, and SHALL release it before exiting. A lock whose owning process is no longer running, or that is older than 30 seconds, SHALL be treated as stale and taken over. With `--no-state`, the collector SHALL neither take the lock nor create any file.
@@ -137,3 +141,10 @@ In full mode with state enabled, the collector SHALL write the document it print
 #### Scenario: Older run does not overwrite a newer snapshot
 - **WHEN** `<state>/snapshot.json` has `at` later than the run's `--now`
 - **THEN** the collector leaves the snapshot unchanged and still prints its document
+
+### Requirement: Observed exhaustion persistence
+Full snapshots SHALL retain the earliest observed full reading for each active quota window across refreshes and restarts. A different reset identifies a new window. The timestamp represents an observation.
+
+#### Scenario: A full reading repeats
+- **WHEN** a subsequent collection reports the same full quota window
+- **THEN** the snapshot retains the first full observation
