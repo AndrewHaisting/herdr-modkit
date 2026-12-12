@@ -1,6 +1,6 @@
 #!/bin/sh
 # Tests for ./cellar (package-layout, cellar-mods, cellar-keys, cellar-hooks)
-# using isolated scratch directories so live Herdr/Claude/Antigravity configs
+# using isolated scratch directories so live Herdr/Claude/Codex/Antigravity configs
 # are never touched.
 set -e
 
@@ -11,6 +11,7 @@ trap 'rm -rf "$T"' EXIT
 export HERDR_APP_HOME="$T/herdr"
 export CLAUDE_CONFIG_DIR="$T/claude"
 export AGY_CONFIG_DIR="$T/agy"
+export CODEX_HOME="$T/codex"
 
 mkdir -p "$T/bin"
 cat >"$T/bin/herdr-app" <<EOF
@@ -44,7 +45,7 @@ check "default invocation, list, and ls produce identical output" \
 check "list prints PACKAGE STATUS WHAT header" \
   'printf "%s\n" "$out_list" | head -n 1 | grep -Eq "^PACKAGE +STATUS +WHAT$"'
 check "list shows uninstalled packages with - status" \
-  'printf "%s\n" "$out_list" | grep -Eq "^cellar-openspec-gui +- +" \
+  'printf "%s\n" "$out_list" | grep -Eq "^herdr-usage +- +" \
    && printf "%s\n" "$out_list" | grep -Eq "^fork-session +- +" \
    && printf "%s\n" "$out_list" | grep -Eq "^tab-namer +- +"'
 check "list strips Markdown links from blurbs" \
@@ -76,6 +77,12 @@ err_unknown=$("$ROOT/cellar" install no-such-pkg 2>&1 >/dev/null || true)
 check "unknown package exits non-zero with cellar: diagnostic" \
   '! "$ROOT/cellar" install no-such-pkg >/dev/null 2>&1 && printf "%s" "$err_unknown" | grep -q "^cellar:"'
 
+mkdir -p "$HERDR_APP_HOME/mods/no-such-pkg"
+check "a leftover mod does not make a removed package available" \
+  'listed=$("$ROOT/cellar" list) && ! printf "%s\n" "$listed" | grep -Eq "^no-such-pkg +" \
+   && ! "$ROOT/cellar" install no-such-pkg >/dev/null 2>&1'
+rmdir "$HERDR_APP_HOME/mods/no-such-pkg"
+
 # Root README catalog check
 catalog_ok=1
 for p in "$ROOT"/packages/*/; do
@@ -92,14 +99,14 @@ check "every recognized package has a root README.md catalog row" '[ "$catalog_o
 
 # --- 2. cellar-mods ---------------------------------------------------------
 
-"$ROOT/cellar" install cellar-openspec-gui >/dev/null
-dest="$HERDR_APP_HOME/mods/cellar-openspec-gui"
-expected="$ROOT/packages/cellar-openspec-gui/mods/cellar-openspec-gui"
+"$ROOT/cellar" install herdr-usage >/dev/null
+dest="$HERDR_APP_HOME/mods/herdr-usage"
+expected="$ROOT/packages/herdr-usage/mods/herdr-usage"
 
 check "default install symlinks mod into HERDR_APP_HOME/mods" \
   '[ -L "$dest" ] && [ "$(readlink "$dest")" = "$expected" ]'
 check "list reports linked for symlinked mod" \
-  '"$ROOT/cellar" list | grep -Eq "^cellar-openspec-gui +linked +"'
+  '"$ROOT/cellar" list | grep -Eq "^herdr-usage +linked +"'
 check "install invokes herdr-app check on destination" \
   'grep -Fq "check $dest" "$T/herdr-check.log"'
 
@@ -107,52 +114,52 @@ check "install invokes herdr-app check on destination" \
 rm -f "$dest"
 ln -s "$T/elsewhere" "$dest"
 echo 1 >"$T/herdr-check-rc"
-"$ROOT/cellar" install cellar-openspec-gui >/dev/null
+"$ROOT/cellar" install herdr-usage >/dev/null
 rm -f "$T/herdr-check-rc"
 check "reinstall replaces existing symlink and ignores non-zero herdr-app check" \
   '[ -L "$dest" ] && [ "$(readlink "$dest")" = "$expected" ]'
 
 # Remove checkout symlink
-"$ROOT/cellar" remove cellar-openspec-gui >/dev/null
+"$ROOT/cellar" remove herdr-usage >/dev/null
 check "remove deletes symlink pointing into current checkout" '[ ! -e "$dest" ] && [ ! -L "$dest" ]'
 
 # Copy install (--copy before and after package name)
-"$ROOT/cellar" install --copy cellar-openspec-gui >/dev/null
+"$ROOT/cellar" install --copy herdr-usage >/dev/null
 check "--copy before package name copies mod as real directory" \
   '[ -d "$dest" ] && [ ! -L "$dest" ] && [ -f "$dest/mod.json" ]'
 check "list reports installed for copied mod" \
-  '"$ROOT/cellar" list | grep -Eq "^cellar-openspec-gui +installed +"'
+  '"$ROOT/cellar" list | grep -Eq "^herdr-usage +installed +"'
 
 # Overwrite protection for non-symlink destination
 echo "keep-me" >"$dest/.sentinel"
-err_overwrite=$("$ROOT/cellar" install cellar-openspec-gui 2>&1 >/dev/null || true)
+err_overwrite=$("$ROOT/cellar" install herdr-usage 2>&1 >/dev/null || true)
 check "install refuses to overwrite non-symlink directory and preserves contents" \
-  '! "$ROOT/cellar" install cellar-openspec-gui >/dev/null 2>&1 \
+  '! "$ROOT/cellar" install herdr-usage >/dev/null 2>&1 \
    && printf "%s" "$err_overwrite" | grep -q "^cellar:" \
    && [ "$(cat "$dest/.sentinel")" = "keep-me" ]'
 
 # Remove copied directory, then test --copy after package name
-"$ROOT/cellar" remove cellar-openspec-gui >/dev/null
+"$ROOT/cellar" remove herdr-usage >/dev/null
 check "remove deletes copied mod directory" '[ ! -e "$dest" ]'
 
-"$ROOT/cellar" install cellar-openspec-gui --copy >/dev/null
+"$ROOT/cellar" install herdr-usage --copy >/dev/null
 check "--copy after package name copies mod as real directory" \
   '[ -d "$dest" ] && [ ! -L "$dest" ]'
-"$ROOT/cellar" remove cellar-openspec-gui >/dev/null
+"$ROOT/cellar" remove herdr-usage >/dev/null
 
 # Foreign symlink skip on remove
 mkdir -p "$T/other-checkout/mod"
 ln -s "$T/other-checkout/mod" "$dest"
-err_skip=$("$ROOT/cellar" remove cellar-openspec-gui 2>&1 >/dev/null)
+err_skip=$("$ROOT/cellar" remove herdr-usage 2>&1 >/dev/null)
 check "remove skips symlink pointing outside checkout with warning" \
   '[ -L "$dest" ] && printf "%s" "$err_skip" | grep -q "skipped"'
 rm -f "$dest"
 
 # Multiple packages in one command
-"$ROOT/cellar" install cellar-openspec-gui tab-namer >/dev/null
+"$ROOT/cellar" install herdr-usage tab-namer >/dev/null
 check "install accepts multiple packages in one command" \
   '[ -L "$dest" ] && "$ROOT/cellar" list | grep -Eq "^tab-namer +hooked +"'
-"$ROOT/cellar" remove cellar-openspec-gui tab-namer >/dev/null
+"$ROOT/cellar" remove herdr-usage tab-namer >/dev/null
 check "remove accepts multiple packages in one command" \
   '[ ! -L "$dest" ] && "$ROOT/cellar" list | grep -Eq "^tab-namer +- +"'
 
