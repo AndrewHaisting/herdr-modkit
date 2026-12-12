@@ -14,7 +14,7 @@ For example, launch `HERDR_TAB_NAMER_MODE=local codex` or export the variable in
 
 ## Install and remove
 
-Requires Bash, jq, herdr-app and the agent you use. Run `./cellar install tab-namer` from a trusted checkout. It merges hooks for **all three** agents, including ones you haven't installed. Review the script and restart open sessions. In Codex, review and trust the commands in [`/hooks`](https://developers.openai.com/codex/hooks). Hooks run code from this checkout, so review updates before pulling. Reinstall if you move the checkout or hook definitions change.
+Requires Bash, jq, herdr-app and the agent you use. Run `./cellar install tab-namer` from a trusted checkout. It merges hooks for **all three** agents, including ones you haven't installed. Review the script and restart open sessions. Hooks run code from this checkout, so review updates before pulling. Reinstall if you move the checkout or hook definitions change.
 
 | Agent | Settings file | Directory override | First event | Model |
 | --- | --- | --- | --- | --- |
@@ -24,7 +24,42 @@ Requires Bash, jq, herdr-app and the agent you use. Run `./cellar install tab-na
 
 Run `./cellar remove tab-namer` with the same directory overrides to unregister hooks. Installation updates files sequentially. If a settings file is invalid, earlier files may already have changed. Fix the file and rerun the command.
 
+## Set up Codex CLI
+
+1. After installation, open [`/hooks`](https://developers.openai.com/codex/hooks) in Codex. Review the `UserPromptSubmit` and `Stop` commands. Both should run `packages/tab-namer/hooks/tab-namer.sh` from your checkout with `--codex`. Trust those two entries if the paths and script look right.
+2. Open a fresh, unnamed Herdr tab. Run `HERDR_TAB_NAMER_MODE=local codex` and submit a harmless request such as `Explain git status`. The tab should show those words. This checks the hook without a second model request. Codex still processes your request normally.
+3. Check the timestamp of the latest successful Codex update in the shared log.
+
+```sh
+grep 'codex: prompt .* updated' "${XDG_STATE_HOME:-$HOME/.local/state}/herdr-tab-namer/log" | tail -1
+```
+
+Look for a fresh `codex: prompt 1 updated` entry. Other Codex sessions also write here, so check the visible tab name too. To test model naming, repeat in another unnamed tab with plain `codex` and the default mode. Expect a generated title that may differ from your exact words.
+
+### Optional native title settings
+
+Codex controls the terminal title. The hook sets the Herdr tab name. If you see competing titles, try [`/title --clear`](https://developers.openai.com/codex/cli/slash-commands) for the current session first.
+
+To clear native title fields across Codex CLI sessions, including outside Herdr, save your previous setting and edit `~/.codex/config.toml` (or `$CODEX_HOME/config.toml`). Update the existing `[tui]` section if present.
+
+```toml
+[tui]
+terminal_title = []
+```
+
+Restart Codex. To undo this, restore the previous value or remove the key if it was originally absent. You can also use `/title` to pick fields again. Removing tab-namer leaves this setting unchanged.
+
 ## What it costs
+
+A short title needs little reasoning. The defaults favor smaller models or low effort. These standard API prices in USD per million text tokens are reference points for comparing models. CLI subscription quotas and account billing may differ.
+
+| Default | Cost control | Input | Output |
+| --- | --- | ---: | ---: |
+| [Claude Haiku 4.5](https://platform.claude.com/docs/en/about-claude/pricing) | One turn, tools disabled | $1.00 | $5.00 |
+| [GPT-5.4 mini](https://developers.openai.com/api/docs/pricing) | Low reasoning effort | $0.75 | $4.50 |
+| [Gemini 4 Hydrogen](https://cloud.google.com/model-garden/pricing) | Low effort, global pricing shown | $1.50 | $7.50 |
+
+Claude Code resolves the `haiku` alias, so check which version your CLI uses before applying the Haiku 4.5 rate.
 
 The first request triggers a background attempt. Stop provides a fallback and checks again every three recognized requests after a successful update. With uninterrupted success, ten requests trigger four launches (1, 4, 7, 10). Failed attempts can retry at Stop or on later turns. Each new session starts fresh. A session lock skips overlaps and expires after 60 seconds, so slow calls can overlap.
 
