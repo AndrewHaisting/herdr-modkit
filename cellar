@@ -6,19 +6,21 @@
 # A package's keys.json, if it has one, is merged into Herdr's on install
 # (any binding it replaces is saved) and taken back out on remove.
 set -e
+HOOK_FILE=claude-hooks.json
 
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 APP="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 MODS="$APP/mods"
 STATE="$APP/.cellar"   # hidden, so Herdr doesn't reload on it
 SETTINGS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
+CODEX_HOOKS="${CODEX_HOME:-$HOME/.codex}/hooks.json"
 AGY_HOOKS="${AGY_CONFIG_DIR:-$HOME/.gemini/config}/hooks.json"
 
 die() { echo "cellar: $*" >&2; exit 1; }
 
 # A package has a Herdr mod (mods/<id>/), Claude Code hooks (claude-hooks.json),
-# Antigravity hooks (agy-hooks.json), or any combination of them.
-is_pkg() { [ -d "$1/mods" ] || [ -f "$1/claude-hooks.json" ] || [ -f "$1/agy-hooks.json" ]; }
+# Codex hooks (codex-hooks.json), Antigravity hooks (agy-hooks.json), or any combination of them.
+is_pkg() { [ -d "$1/mods" ] || [ -f "$1/claude-hooks.json" ] || [ -f "$1/codex-hooks.json" ] || [ -f "$1/agy-hooks.json" ]; }
 
 pkg_dir() {
   [ -n "$1" ] && is_pkg "$ROOT/packages/$1" || die "no package named '$1' (try ./cellar)"
@@ -80,11 +82,11 @@ hooks_install() {
   command -v jq >/dev/null || die "installing Claude Code hooks needs jq"
   dir=$1; name=$(basename "$dir")
   settings_read | jq --arg m "/packages/$name/" --arg pkg "$dir" \
-    --argjson add "$(cat "$dir/claude-hooks.json")" "$STRIP"'
+    --argjson add "$(cat "$dir/$HOOK_FILE")" "$STRIP"'
     strip($m)
     | reduce ($add | walk(if type == "string" then split("{pkg}") | join($pkg) else . end)
               | to_entries[]) as $e (.; .hooks[$e.key] += $e.value)' | settings_write
-  echo "hooked  $SETTINGS ($(jq -r 'keys | join(", ")' "$dir/claude-hooks.json"))"
+  echo "hooked  $SETTINGS ($(jq -r 'keys | join(", ")' "$dir/$HOOK_FILE"))"
 }
 
 hooks_remove() {
@@ -94,6 +96,13 @@ hooks_remove() {
   settings_read | jq --arg m "/packages/$(basename "$dir")/" "$STRIP"'strip($m)' | settings_write
   echo "unhooked $SETTINGS"
 }
+
+# Codex shares Claude's grouped command format. Scope settings to a subshell.
+codex_hooks() (
+  SETTINGS=$CODEX_HOOKS
+  HOOK_FILE=codex-hooks.json
+  hooks_"$1" "$2"
+)
 
 # --- Antigravity hooks -------------------------------------------------------
 # agy-hooks.json is shaped like ~/.gemini/config/hooks.json (top-level keys are
@@ -210,7 +219,7 @@ list() {
     st="-"
     if [ -d "$p/mods" ]; then
       for m in "$p"/mods/*/; do st=$(status "$m"); done
-    elif hooks_status "$p" || agy_hooks_status "$p"; then st="hooked"
+    elif hooks_status "$p" || codex_hooks status "$p" || agy_hooks_status "$p"; then st="hooked"
     fi
     printf '%-24s %-10s %s\n' "$(basename "$p")" "$st" "$(blurb "$p")"
   done
@@ -238,6 +247,7 @@ install_pkg() {
     add_keys "$name" "$dir"
     if [ -f "$dir/claude-hooks.json" ]; then hooks_install "$dir"; fi
     if [ -f "$dir/agy-hooks.json" ]; then agy_hooks_install "$dir"; fi
+    if [ -f "$dir/codex-hooks.json" ]; then codex_hooks install "$dir"; fi
   done
 }
 
@@ -259,6 +269,7 @@ remove_pkg() {
     remove_keys "$name" "$dir"
     if [ -f "$dir/claude-hooks.json" ]; then hooks_remove "$dir"; fi
     if [ -f "$dir/agy-hooks.json" ]; then agy_hooks_remove "$dir"; fi
+    if [ -f "$dir/codex-hooks.json" ]; then codex_hooks remove "$dir"; fi
   done
 }
 
