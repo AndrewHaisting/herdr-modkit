@@ -21,6 +21,10 @@ The `./cellar` CLI SHALL recognize a directory `packages/<name>/` as a package i
 - **WHEN** `packages/scratch/` contains only a `README.md` or other files without `mods/`, `claude-hooks.json`, or `agy-hooks.json`
 - **THEN** `./cellar list` omits `scratch` and `./cellar install scratch` exits non-zero with an error message naming `scratch`
 
+#### Scenario: Removed package
+- **WHEN** a previously distributed package directory is absent from the checkout
+- **THEN** `./cellar list` omits it and `./cellar install` rejects its name even if an old installation remains
+
 ### Requirement: Package blurb extraction
 When listing packages, `./cellar` SHALL derive each package's one-line description from the first non-empty line after the first line of `packages/<name>/README.md` before the next `#` heading, stripping Markdown link syntax (`[label](url)` becomes `label`).
 
