@@ -110,7 +110,7 @@ export function prepareDoc(doc) {
     let t = null;
     if (typeof r.h === "number") {
       const [y, m, dd] = r.d.split("-").map(Number);
-      t = new Date(y, m - 1, dd, r.h).getTime();
+      t = Number.isFinite(r.t) ? r.t : new Date(y, m - 1, dd, r.h).getTime();
     }
     const p = projectKey(r.project);
     const agent = AGENTS.includes(r.agent) ? r.agent : "claude";
