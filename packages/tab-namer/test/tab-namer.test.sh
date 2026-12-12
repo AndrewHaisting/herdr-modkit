@@ -3,6 +3,7 @@
 # Uses fake herdr-app and claude commands and a temp HOME, so it never touches
 # your real tabs or settings.  Run: bash packages/tab-namer/test/tab-namer.test.sh
 set -u
+unset HERDR_TAB_NAMER HERDR_TAB_NAMER_MODE HERDR_TAB_NAMER_CODEX_MODEL
 HERE=$(cd "$(dirname "$0")" && pwd)
 PKG=$(dirname "$HERE")
 ROOT=$(cd "$PKG/../.." && pwd)
@@ -267,8 +268,44 @@ rm -rf "$T/home/.local"; echo 4 >"$T/tab_name"; agy_transcript 1
 out=$(agy_hook)
 check "agy: auto-detects Antigravity payload without --agy flag" 'agy_renamed && [ "$out" = "{}" ]'
 
+# Codex rollout files contain both event messages and raw response items.
+cat >"$T/bin/codex" <<'EOF'
+#!/bin/bash
+[ -z "$HC_TERMINAL_ID" ] && [ "$HERDR_TAB_NAMER" = 1 ] || exit 1
+echo "$*" >>"$HOME/calls"
+cat >"$HOME/excerpt"
+[ -z "${MOVE:-}" ] || echo manual >"$HOME/../tab_name"
+echo '"Fix login redirect."'
+EOF
+chmod +x "$T/bin/codex"
+codex_hook() {
+  : >"$T/do.log"
+  jq -nc --arg p "$T/rollout" --arg e "${1:-Stop}" \
+    '{session_id:"cx",transcript_path:$p,hook_event_name:$e,prompt:"Start task"}' |
+    env PATH="$T/bin:$PATH" HOME="$T/home" XDG_STATE_HOME= XDG_CONFIG_HOME= \
+      HC_TERMINAL_ID=t1 TAB_NAMER_FOREGROUND=1 bash "$HOOK" --codex
+}
+echo 1 >"$T/tab_name"
+codex_hook UserPromptSubmit
+check "codex: submit before rollout" 'renamed && grep -q "Start task" "$T/home/excerpt"'
+for i in 1 2 3 4 5 6 7; do
+  jq -nc --arg i "$i" '
+    {type:"response_item",payload:{type:"message",role:"user",content:"private"}},
+    {type:"event_msg",payload:{type:"user_message",message:("Task "+$i+("x"*500))}},
+    {type:"event_msg",payload:{type:"agent_message",message:("earlier"+("y"*500)+$i)}}' >>"$T/rollout"
+  codex_hook
+done
+check "codex: three calls through seven prompts" '[ "$(grep -c "exec --ephemeral --sandbox read-only.*gpt-5.4-mini" "$T/home/calls")" = 3 ]'
+check "codex: bounded excerpts, no raw items" 'grep -q "Task 7" "$T/home/excerpt" && ! grep -Eq "private|earlier|Task 6" "$T/home/excerpt" && [ "$(wc -c <"$T/home/excerpt")" -le 765 ]'
+rm -f "$T/home/.local/state/herdr-tab-namer/codex-cx.json"
+MOVE=1 codex_hook
+check "codex: respects rename during inference" '! [ -s "$T/do.log" ]'
+echo 1 >"$T/tab_name"
+HERDR_TAB_NAMER_MODE=local codex_hook
+check "local: no extra CLI call" 'grep -q "Task 7" "$T/do.log" && [ "$(wc -l <"$T/home/calls")" -eq 4 ]'
+
 # --- cellar install / remove ---------------------------------------------------
-export CLAUDE_CONFIG_DIR="$T/claude" AGY_CONFIG_DIR="$T/agy" HERDR_APP_HOME="$T/herdr"
+export CODEX_HOME="$T/codex" CLAUDE_CONFIG_DIR="$T/claude" AGY_CONFIG_DIR="$T/agy" HERDR_APP_HOME="$T/herdr"
 mkdir -p "$CLAUDE_CONFIG_DIR" "$AGY_CONFIG_DIR"
 S="$CLAUDE_CONFIG_DIR/settings.json"
 A="$AGY_CONFIG_DIR/hooks.json"
@@ -295,10 +332,12 @@ check "install keeps your other Antigravity hooks" \
 check "list shows it as hooked" '"$ROOT/cellar" | grep -Eq "^tab-namer +hooked"'
 
 cellar install tab-namer
+check "Codex hooks are idempotent" "jq -e '.hooks | (.Stop|length)==1 and (.UserPromptSubmit[0].hooks[0].command|endswith(\"--codex\"))' '$CODEX_HOME/hooks.json' >/dev/null"
 check "installing twice adds it once" "[ \$(jq '[.hooks.Stop[].hooks[] | select(.command | contains(\"tab-namer\"))] | length' '$S') = 1 ]"
 check "installing twice keeps one Antigravity hook" "[ \$(jq '.\"tab-namer\".Stop | length' '$A') = 1 ]"
 
 cellar remove tab-namer
+check "Codex hooks removed" "jq -e '. == {}' '$CODEX_HOME/hooks.json' >/dev/null"
 check "remove takes the hook out and leaves the rest" \
   "jq -e '.hooks.Stop == [{hooks:[{type:\"command\",command:\"other-stop.sh\"}]}] and .model == \"opus\"' '$S' >/dev/null"
 check "remove takes the Antigravity hook out and leaves the rest" \
