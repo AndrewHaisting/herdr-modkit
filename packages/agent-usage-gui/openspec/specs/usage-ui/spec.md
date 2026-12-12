@@ -170,3 +170,10 @@ When mounted in a Herdr layout block, the sidebar usage widget SHALL request a b
 
 - **WHEN** the widget is configured with `props.block` matching its layout block ID
 - **THEN** the widget applies its measured height to that block
+
+### Requirement: Bundled agent icons
+The usage panel SHALL use bundled SVGs for Claude, Codex, and Antigravity.
+
+#### Scenario: An agent icon is rendered
+- **WHEN** the sidebar widget or dashboard renders an agent icon
+- **THEN** Claude uses the terracotta pixel-art icon, Codex uses the white knot, and Antigravity uses the gradient arch
