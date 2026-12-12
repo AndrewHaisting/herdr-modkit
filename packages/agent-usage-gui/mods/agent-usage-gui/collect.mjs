@@ -25,7 +25,7 @@ import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 
 const DOC_VERSION = 1;
-const HOURLY_DAYS = 8;
+const HOURLY_DAYS = 29;
 const AGY_CACHE_TTL_MS = 2 * 60_000;
 const AGY_TIMEOUT_MS = 12_000;
 // State-dir lock: wait a little longer than one agy call; a lock older than LOCK_STALE_MS is abandoned.
@@ -158,6 +158,7 @@ function localParts(ms) {
     p = {
       d: `${t.getFullYear()}-${pad(t.getMonth() + 1)}-${pad(t.getDate())}`,
       h: t.getHours(),
+      hourStart: ms - (t.getMinutes() * 60_000 + t.getSeconds() * 1000 + t.getMilliseconds()),
     };
     partsCache.set(k, p);
   }
@@ -279,6 +280,33 @@ function mtimeMs(file) {
   try { return fs.statSync(file).mtimeMs; } catch { return 0; }
 }
 
+// A provider sample is an upper bound on the time the limit was reached.
+// Keep the earliest observation for this reset, even if later samples arrive.
+function rememberExhaustion(doc, previous) {
+  const paths = [
+    ["claude", "fiveHour"], ["claude", "week"], ["codex", "short"], ["codex", "week"],
+    ...["gemini", "thirdParty"].flatMap(group =>
+      ["fiveHour", "week"].map(key => ["antigravity", group, key])),
+  ];
+  for (const path of paths) {
+    const get = limits => path.reduce((obj, key) => obj?.[key], limits);
+    const win = get(doc.limits);
+    if (!(win?.resets > doc.at)) continue;
+    const old = get(previous?.limits);
+    const sameWindow = old?.resets === win.resets;
+    if (win.pct < 100) {
+      if (sameWindow && Number.isFinite(old.usedUpAt)) win.usedUpAt = old.usedUpAt;
+      continue;
+    }
+    const sample = doc.limits[path[0]].at;
+    const observed = Number.isFinite(sample) ? Math.min(sample, doc.at) : doc.at;
+    const prior = sameWindow
+      ? old.usedUpAt ?? (old.pct >= 100 ? previous.limits[path[0]].at ?? previous.at : observed)
+      : observed;
+    win.usedUpAt = Math.min(prior, observed);
+  }
+}
+
 // Persist the printed document as the dashboard snapshot, unless a newer one is already there.
 export function writeSnapshot(stateDir, doc) {
   if (!stateDir) return false;
@@ -288,6 +316,7 @@ export function writeSnapshot(stateDir, doc) {
     const file = path.join(stateDir, SNAPSHOT_FILE);
     const cur = readJson(file);
     if (typeof cur?.at === "number" && cur.at > doc.at) return false;
+    rememberExhaustion(doc, cur);
     writeAtomic(file, doc);
     return true;
   } finally {
@@ -1041,14 +1070,15 @@ export function collect(opts) {
     const modelTotals = new Map();
 
     for (const ev of s.events) {
-      const { d, h } = localParts(ev.ts);
+      const { d, h, hourStart } = localParts(ev.ts);
       const hour = d >= hourlyFrom ? h : null;
-      const key = `${d}\u0001${hour ?? ""}\u0001${s.agent}\u0001${project}\u0001${ev.model}\u0001${ev.sub ? 1 : 0}`;
+      const key = `${d}\u0001${hour === null ? "" : hourStart}\u0001${s.agent}\u0001${project}\u0001${ev.model}\u0001${ev.sub ? 1 : 0}`;
       let row = rowMap.get(key);
       if (!row) {
         row = {
           d,
           h: hour,
+          ...(hour === null ? {} : { t: hourStart }),
           agent: s.agent,
           project,
           model: ev.model,
@@ -1109,7 +1139,7 @@ export function collect(opts) {
 
   const rows = [...rowMap.values()]
     .map((r) => ({ ...r, cost: r.cost === null ? null : round6(r.cost) }))
-    .sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : (a.h ?? -1) - (b.h ?? -1)));
+    .sort((a, b) => (a.d < b.d ? -1 : a.d > b.d ? 1 : (a.t ?? -1) - (b.t ?? -1)));
 
   // Keep biggest sessions per agent + overall recent top sessions
   sessionList.sort((a, b) => b.tok - a.tok);

@@ -9,13 +9,16 @@ import {
   closeOverlay, window as app,
 } from "herdr";
 import {
-  buildDialogRulers, levelColor, fmtAgo, fmtTokens, fmtMoney, fmtClock,
+  fmtAgo, fmtTokens, fmtMoney, fmtClock,
 } from "./pace.js";
 import {
   AGENTS, AGENT_META, RANGES, MONTHS,
   prepareDoc, buildRangeView, buildHeatmap,
 } from "./reduce.js";
 import Glance, { agentIcon, publishLimits } from "./glance.js";
+
+import { quotaCards } from "./quota-cards.js";
+import { buildQuotaWindows } from "./quota-windows.js";
 
 const MOD = "agent-usage-gui";
 const COLLECT = () => `${appHome()}/mods/${MOD}/collect.mjs`;
@@ -72,7 +75,8 @@ export default class AgentUsageGui extends View {
     this.viewCacheKey = null;
     this.rangeView = null;
     this.heatmap = null;
-    this.rulers = [];
+    this.quotaPools = [];
+    this.quotaMinute = null;
 
     if (checking()) return;
 
@@ -150,7 +154,6 @@ export default class AgentUsageGui extends View {
     const key = `${this.version}|${this.range}|${this.agentFilter ?? ""}|${this.projectFilter ?? ""}`;
     if (this.viewCacheKey === key) return;
     this.viewCacheKey = key;
-    this.rulers = buildDialogRulers(this.data.limits, this.data.now);
     this.rangeView = buildRangeView(this.data, this.range, {
       agent: this.agentFilter,
       project: this.projectFilter,
@@ -330,8 +333,13 @@ export default class AgentUsageGui extends View {
   // ------------------------------------------------------------------ Quotas
 
   renderQuotas(t) {
-    const rulers = this.rulers;
-    const mono = MONO();
+    const now = Date.now();
+    const minute = Math.floor(now / 60_000);
+    if (this.data && (this.quotaVersion !== this.version || this.quotaMinute !== minute)) {
+      this.quotaPools = buildQuotaWindows(this.data, now);
+      this.quotaVersion = this.version;
+      this.quotaMinute = minute;
+    }
     const agyErr = this.data?.limits?.antigravity?.error ?? this.data?.limits?.antigravity?.staleError ?? null;
 
     const section = v_flex().gap(10);
@@ -345,7 +353,7 @@ export default class AgentUsageGui extends View {
         ),
     );
 
-    if (!rulers.length) {
+    if (!this.quotaPools.length) {
       return section.child(
         div()
           .px(14)
@@ -360,107 +368,7 @@ export default class AgentUsageGui extends View {
       );
     }
 
-    // Group rulers into rows of 2 cards
-    const grid = v_flex().gap(10);
-    for (let i = 0; i < rulers.length; i += 2) {
-      const pair = rulers.slice(i, i + 2);
-      const row = h_flex().gap(10);
-      for (const r of pair) {
-        const tone = r.subdued ? t.dim : levelColor(r.level, t);
-        const pct = Math.max(0, Math.min(100, r.pct));
-        const proj = r.projected !== null ? Math.max(pct, Math.min(100, r.projected)) : pct;
-
-        row.child(
-          v_flex()
-            .id(`aug-ruler-${r.id}`)
-            .flex_1()
-            .min_w(0)
-            .px(14)
-            .py(11)
-            .gap(7)
-            .rounded(8)
-            .bg(t.chrome)
-            .border_1()
-            .border_color(t.border)
-            .child(
-              h_flex()
-                .items_center()
-                .gap(7)
-                .child(agentIcon(r.agent, 14))
-                .child(div().text_size(13).font_semibold().text_color(r.subdued ? t.muted : t.foreground).child(r.title))
-                .child(div().text_size(11.5).text_color(t.dim).child(r.sub))
-                .child(div().flex_1())
-                .child(
-                  div()
-                    .font_family(mono)
-                    .text_size(14)
-                    .font_semibold()
-                    .text_color(r.subdued ? t.dim : t.foreground)
-                    .child(`${Math.round(r.pct)}%`),
-                ),
-            )
-            // Progress track with projected shadow + even-pace marker
-            .child(
-              div()
-                .relative()
-                .w_full()
-                .h(8)
-                .rounded(4)
-                .bg(t.hover)
-                .when(proj > pct + 1, (d) =>
-                  d.child(
-                    div()
-                      .absolute()
-                      .left(0)
-                      .top(0)
-                      .h_full()
-                      .w(`${proj}%`)
-                      .rounded(4)
-                      .bg(fade(tone, 0.28)),
-                  ),
-                )
-                .child(
-                  div()
-                    .absolute()
-                    .left(0)
-                    .top(0)
-                    .h_full()
-                    .w(`${pct}%`)
-                    .rounded(4)
-                    .bg(tone),
-                )
-                .when(r.evenPct !== null, (d) =>
-                  d.child(
-                    div()
-                      .absolute()
-                      .left(`${Math.max(0, Math.min(100, r.evenPct))}%`)
-                      .top(-2)
-                      .w(2)
-                      .h(12)
-                      .ml(-1)
-                      .rounded(1)
-                      .bg(t.foreground),
-                  ),
-                ),
-            )
-            .child(
-              h_flex()
-                .items_center()
-                .gap(8)
-                .text_size(11.5)
-                .child(div().text_color(r.subdued ? t.dim : r.level === "ok" ? t.muted : tone).child(r.words))
-                .child(div().flex_1())
-                .when(r.evenPct !== null && !r.subdued, (d) =>
-                  d.child(div().font_family(mono).text_size(11).text_color(t.dim).child(`even ${Math.round(r.evenPct)}%`)),
-                ),
-            ),
-        );
-      }
-      if (pair.length === 1) row.child(div().flex_1());
-      grid.child(row);
-    }
-
-    return section.child(grid);
+    return section.child(quotaCards(this.quotaPools, t, now));
   }
 
   // ------------------------------------------------------------------ Toolbar
