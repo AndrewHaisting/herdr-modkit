@@ -383,3 +383,79 @@ export function buildDialogRulers(limits, now) {
 
   return rulers;
 }
+
+// Glance ordering: pools with the most room under their even pace come first.
+const CANONICAL_ORDER = ["claude", "codex", "agy-gemini", "agy-3p"];
+export const GLANCE_ORDER_MARGIN = 3;
+
+/**
+ * Pace headroom of one glance pool: the tighter of its windows' `evenPct − pct` (positive = under
+ * pace). A window whose reset has passed counts as fresh (0); one without a reset time has no pace
+ * reference and is skipped. Tier: 0 known, 1 unknown, 2 out (a live window at 100%); +3 when stale.
+ */
+export function poolHeadroom(pool) {
+  let headroom = null;
+  let out = false;
+  for (const ev of [pool?.short, pool?.week]) {
+    if (!ev) continue;
+    let h;
+    if (ev.expired) h = 0;
+    else if (ev.pct >= 100) { out = true; continue; }
+    else if (ev.evenPct === null || ev.evenPct === undefined) continue;
+    else h = ev.evenPct - ev.pct;
+    headroom = headroom === null ? h : Math.min(headroom, h);
+  }
+  const base = out ? 2 : headroom === null ? 1 : 0;
+  return { tier: base + (pool?.stale ? 3 : 0), headroom: out ? null : headroom };
+}
+
+const canonIndex = (id) => {
+  const i = CANONICAL_ORDER.indexOf(id);
+  return i < 0 ? CANONICAL_ORDER.length : i;
+};
+
+/**
+ * Orders glance pools by tier, then headroom (highest first). With a previous order (ids), a pool
+ * only overtakes its upper neighbour on a better tier or a headroom lead greater than `margin`, so
+ * near-ties keep their place instead of flapping between polls. Without one, it sorts strictly.
+ */
+export function orderGlancePools(pools, prevIds = null, margin = GLANCE_ORDER_MARGIN) {
+  if (!Array.isArray(pools) || !pools.length) return [];
+  const items = pools.map((pool) => ({ pool, ...poolHeadroom(pool) }));
+  const hr = (it) => it.headroom ?? -Infinity;
+  const byCanon = (a, b) => canonIndex(a.pool.id) - canonIndex(b.pool.id);
+
+  if (!Array.isArray(prevIds) || !prevIds.length) {
+    return items
+      .sort((a, b) => a.tier - b.tier || hr(b) - hr(a) || byCanon(a, b))
+      .map((it) => it.pool);
+  }
+
+  const seeded = [];
+  for (const id of prevIds) {
+    const it = items.find((x) => x.pool.id === id);
+    if (it && !seeded.includes(it)) seeded.push(it);
+  }
+  seeded.push(...items.filter((it) => !seeded.includes(it)).sort(byCanon));
+
+  const beats = (a, b) => a.tier < b.tier || (a.tier === b.tier && hr(a) - hr(b) > margin);
+  for (let i = 1; i < seeded.length; i++) {
+    for (let j = i; j > 0 && beats(seeded[j], seeded[j - 1]); j--) {
+      [seeded[j - 1], seeded[j]] = [seeded[j], seeded[j - 1]];
+    }
+  }
+  return seeded.map((it) => it.pool);
+}
+
+/** Orders rail rows to match an ordered list of pool ids (rows share ids with pools). */
+export function orderGlanceRows(rows, orderedIds) {
+  if (!Array.isArray(rows)) return [];
+  const rank = (id) => {
+    const i = (orderedIds ?? []).indexOf(id);
+    return i < 0 ? Infinity : i;
+  };
+  return rows
+    .map((row, i) => ({ row, i }))
+    .sort((a, b) => rank(a.row.id) - rank(b.row.id) || a.i - b.i)
+    .map((x) => x.row);
+}

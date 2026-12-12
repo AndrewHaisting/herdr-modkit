@@ -14,6 +14,9 @@ import {
   evaluateLimit,
   buildSidebarRows,
   buildSidebarPools,
+  poolHeadroom,
+  orderGlancePools,
+  orderGlanceRows,
   fmtResetShort,
   windowTooltip,
   refreshTooltip,
@@ -436,6 +439,63 @@ describe("pace.js", () => {
     assert.equal(fmtTokens(42_000), "42k");
     assert.equal(fmtMoney(12.4, true), "≈$12");
     assert.equal(fmtMoney(3.45, false), "$3.45");
+  });
+});
+
+describe("glance ordering", () => {
+  const win = (pct, evenPct, extra = {}) => ({ pct, evenPct, expired: false, ...extra });
+  const pool = (id, short, week, stale = false) => ({ id, short, week, stale });
+  const ids = (list) => list.map((p) => p.id);
+
+  it("scores a pool by its tighter window", () => {
+    assert.deepEqual(poolHeadroom(pool("claude", win(50, 30), win(20, 40))), { tier: 0, headroom: -20 });
+  });
+
+  it("counts a reset window as fresh and skips windows without a reset", () => {
+    assert.deepEqual(poolHeadroom(pool("claude", win(80, null, { expired: true }), win(10, 30))), { tier: 0, headroom: 0 });
+    assert.deepEqual(poolHeadroom(pool("codex", win(40, null), win(10, 30))), { tier: 0, headroom: 20 });
+    assert.deepEqual(poolHeadroom(pool("codex", win(40, null), null)), { tier: 1, headroom: null });
+  });
+
+  it("marks a pool out when a live window is exhausted, and shifts stale pools down", () => {
+    assert.deepEqual(poolHeadroom(pool("codex", win(100, 50), win(5, 60))), { tier: 2, headroom: null });
+    assert.deepEqual(poolHeadroom(pool("codex", win(100, null, { expired: true }), win(5, 60))), { tier: 0, headroom: 0 });
+    assert.equal(poolHeadroom(pool("agy-gemini", null, win(5, 45), true)).tier, 3);
+  });
+
+  it("puts the pool furthest under pace first", () => {
+    const pools = [pool("claude", null, win(25, 20)), pool("codex", null, win(12, 30)), pool("agy-gemini", null, win(26, 30))];
+    assert.deepEqual(ids(orderGlancePools(pools)), ["codex", "agy-gemini", "claude"]);
+  });
+
+  it("keeps the previous order on a near-tie and swaps on a clear lead", () => {
+    const tie = [pool("claude", null, win(20, 30)), pool("codex", null, win(18, 30))];
+    assert.deepEqual(ids(orderGlancePools(tie, ["claude", "codex"])), ["claude", "codex"]);
+    const lead = [pool("claude", null, win(20, 30)), pool("codex", null, win(14, 30))];
+    assert.deepEqual(ids(orderGlancePools(lead, ["claude", "codex"])), ["codex", "claude"]);
+    // Strict sort with no previous order, even within the margin.
+    assert.deepEqual(ids(orderGlancePools(tie)), ["codex", "claude"]);
+  });
+
+  it("sinks out and stale pools", () => {
+    const pools = [
+      pool("claude", win(100, 40), win(30, 40)),
+      pool("codex", null, win(40, 30)),
+      pool("agy-gemini", null, win(5, 45), true),
+    ];
+    assert.deepEqual(ids(orderGlancePools(pools)), ["codex", "claude", "agy-gemini"]);
+    assert.deepEqual(ids(orderGlancePools(pools, ["agy-gemini", "claude", "codex"])), ["codex", "claude", "agy-gemini"]);
+  });
+
+  it("appends new pools in canonical order before ordering, and drops missing ones", () => {
+    const pools = [pool("claude", null, win(20, 30)), pool("codex", null, win(20, 30)), pool("agy-3p", null, win(21, 30))];
+    assert.deepEqual(ids(orderGlancePools(pools, ["codex", "gone"])), ["codex", "claude", "agy-3p"]);
+  });
+
+  it("orders rail rows by the pool order", () => {
+    const rows = [{ id: "claude" }, { id: "codex" }, { id: "agy-gemini" }];
+    assert.deepEqual(ids(orderGlanceRows(rows, ["agy-gemini", "claude", "codex"])), ["agy-gemini", "claude", "codex"]);
+    assert.deepEqual(ids(orderGlanceRows(rows, [])), ["claude", "codex", "agy-gemini"]);
   });
 });
 

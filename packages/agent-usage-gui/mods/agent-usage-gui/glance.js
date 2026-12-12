@@ -10,7 +10,7 @@ import {
 } from "herdr";
 import {
   buildSidebarRows, buildSidebarPools, fmtResetShort, sidebarStatus,
-  levelColor, windowTooltip, refreshTooltip,
+  levelColor, windowTooltip, refreshTooltip, orderGlancePools, orderGlanceRows,
 } from "./pace.js";
 import { AGENT_META } from "./reduce.js";
 
@@ -23,6 +23,17 @@ const EXEC_TIMEOUT_MS = 20_000;
 // A poll still "in flight" after this long is treated as lost (its task was dropped, e.g. across a
 // script reload, so its finally never ran) and no longer blocks new polls or pins the spinner.
 const POLL_STUCK_MS = EXEC_TIMEOUT_MS + 10_000;
+
+// Reorders slide each slot to its new `top` natively. Pitches must match the fixed row metrics:
+// expanded = name line 18 + gap 5 + window (15 + 5 + 5) + list gap 12; rail = row (13 + 2) + gap 3.
+const REORDER_MOTION = { duration: 350, easing: "ease-in-out" };
+const POOL_H = 48;
+const POOL_GAP = 12;
+const RAIL_ROW_H = 15;
+const RAIL_GAP = 3;
+const RAIL_MAX = 3;
+const CONTROLS_W = 96; // room kept on the top name line for the pinned status + refresh controls
+const slotsHeight = (n, h, gap) => (n > 0 ? n * h + (n - 1) * gap : 0);
 
 export function agentIcon(agent, size) {
   const path = AGENT_META[agent]?.icon ?? "mods/agent-usage-gui/claude.svg";
@@ -54,6 +65,7 @@ export default class Glance {
     this.limitsAt = 0;
     this.rows = [];
     this.pools = [];
+    this.order = null; // pool ids in last displayed order; keeps near-ties from flapping
     this.refreshing = false;
     this.manualRefreshing = false;
     this.pendingForce = false;
@@ -102,10 +114,12 @@ export default class Glance {
     return true;
   }
 
-  // Rail rows (one urgent window per agent) and expanded pools (both windows).
+  // Rail rows (one urgent window per agent) and expanded pools (both windows), ordered by pace
+  // headroom: the pool furthest under its even pace first.
   setLimitsView(now) {
-    this.rows = buildSidebarRows(this.limits, now);
-    this.pools = buildSidebarPools(this.limits, now);
+    this.pools = orderGlancePools(buildSidebarPools(this.limits, now), this.order);
+    this.order = this.pools.map((p) => p.id);
+    this.rows = orderGlanceRows(buildSidebarRows(this.limits, now), this.order);
   }
 
   // True while a poll is genuinely in flight; a poll older than POLL_STUCK_MS is abandoned.
@@ -287,7 +301,12 @@ export default class Glance {
       );
     }
 
-    const list = v_flex().gap(12).py(2);
+    const list = div()
+      .relative()
+      .w_full()
+      .flex_none()
+      .h(slotsHeight(pools.length, POOL_H, POOL_GAP))
+      .my(2);
     pools.forEach((pool, i) => {
       const name = h_flex()
         .h(18)
@@ -303,11 +322,17 @@ export default class Glance {
             .text_color(pool.stale ? t.dim : t.muted)
             .child(pool.label),
         );
-      if (i === 0) this.appendControls(t, name, now);
       list.child(
         v_flex()
+          .id(`aug-pool-${pool.id}`)
+          .absolute()
+          .left(0)
+          .right(0)
+          .h(POOL_H)
+          .top(i * (POOL_H + POOL_GAP))
+          .transition("top", REORDER_MOTION)
           .gap(5)
-          .child(name)
+          .child(name.when(i === 0, (d) => d.pr(CONTROLS_W)))
           .child(
             h_flex()
               .gap(22)
@@ -317,7 +342,16 @@ export default class Glance {
           ),
       );
     });
-    return wrap.child(list);
+    // Controls pinned to the top line, outside the pools, so they never move on a reorder.
+    const controls = h_flex()
+      .absolute()
+      .top(0)
+      .right(0)
+      .h(18)
+      .gap(6)
+      .items_center();
+    this.appendControls(t, controls, now);
+    return wrap.child(list.child(controls));
   }
 
   // Subtle status label ("Refreshing…" while a poll is in flight, else relative last-updated time) and refresh button.
@@ -394,10 +428,22 @@ export default class Glance {
         .child(this.refreshButton(t, now, { rail: true }));
     }
 
-    for (const row of rows.slice(0, 3)) {
-      col.child(
+    const shown = rows.slice(0, RAIL_MAX);
+    const slots = div()
+      .relative()
+      .w_full()
+      .flex_none()
+      .h(slotsHeight(shown.length, RAIL_ROW_H, RAIL_GAP));
+    shown.forEach((row, i) => {
+      slots.child(
         v_flex()
           .id(`aug-rail-${row.id}`)
+          .absolute()
+          .left(0)
+          .right(0)
+          .h(RAIL_ROW_H)
+          .top(i * (RAIL_ROW_H + RAIL_GAP))
+          .transition("top", REORDER_MOTION)
           .items_center()
           .tooltip(row.tooltip)
           .child(
@@ -417,7 +463,7 @@ export default class Glance {
           )
           .child(div().w(28).child(this.barTrack(t, row, 2, 0))),
       );
-    }
-    return col.child(this.refreshButton(t, now, { rail: true }));
+    });
+    return col.child(slots).child(this.refreshButton(t, now, { rail: true }));
   }
 }
