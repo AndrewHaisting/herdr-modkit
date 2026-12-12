@@ -492,6 +492,30 @@ describe("glance ordering", () => {
     assert.deepEqual(ids(orderGlancePools(pools, ["codex", "gone"])), ["codex", "claude", "agy-3p"]);
   });
 
+  it("swaps only when the lead is strictly greater than the margin", () => {
+    const at = (gap) => [pool("claude", null, win(20, 30)), pool("codex", null, win(20 - gap, 30))];
+    assert.deepEqual(ids(orderGlancePools(at(3), ["claude", "codex"])), ["claude", "codex"]);
+    assert.deepEqual(ids(orderGlancePools(at(3.1), ["claude", "codex"])), ["codex", "claude"]);
+  });
+
+  it("breaks exact ties in canonical order and keeps sub-tiers apart", () => {
+    const tied = [pool("agy-gemini", null, win(10, 20)), pool("codex", null, win(10, 20)), pool("claude", null, win(10, 20))];
+    assert.deepEqual(ids(orderGlancePools(tied)), ["claude", "codex", "agy-gemini"]);
+    const mixed = [
+      pool("claude", null, win(10, null)), // unknown
+      pool("codex", win(100, 40), null), // out
+      pool("agy-gemini", null, win(10, null), true), // stale unknown
+      pool("agy-3p", null, win(50, 20)), // known, far over pace
+    ];
+    assert.deepEqual(ids(orderGlancePools(mixed)), ["agy-3p", "claude", "codex", "agy-gemini"]);
+    assert.deepEqual(ids(orderGlancePools(mixed, ["agy-gemini", "codex", "claude", "agy-3p"])), ["agy-3p", "claude", "codex", "agy-gemini"]);
+  });
+
+  it("sorts strictly when no previous id survives", () => {
+    const tie = [pool("claude", null, win(20, 30)), pool("codex", null, win(18, 30))];
+    assert.deepEqual(ids(orderGlancePools(tie, ["gone"])), ["codex", "claude"]);
+  });
+
   it("orders rail rows by the pool order", () => {
     const rows = [{ id: "claude" }, { id: "codex" }, { id: "agy-gemini" }];
     assert.deepEqual(ids(orderGlanceRows(rows, ["agy-gemini", "claude", "codex"])), ["agy-gemini", "claude", "codex"]);

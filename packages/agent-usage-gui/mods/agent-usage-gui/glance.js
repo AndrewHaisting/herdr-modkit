@@ -10,7 +10,7 @@ import {
 } from "herdr";
 import {
   buildSidebarRows, buildSidebarPools, fmtResetShort, sidebarStatus,
-  levelColor, windowTooltip, refreshTooltip, orderGlancePools, orderGlanceRows,
+  levelColor, windowTooltip, refreshTooltip, orderGlancePools, orderGlanceRows, glanceCanonIndex,
 } from "./pace.js";
 import { AGENT_META } from "./reduce.js";
 
@@ -34,6 +34,11 @@ const RAIL_GAP = 3;
 const RAIL_MAX = 3;
 const CONTROLS_W = 96; // room kept on the top name line for the pinned status + refresh controls
 const slotsHeight = (n, h, gap) => (n > 0 ? n * h + (n - 1) * gap : 0);
+// Children are emitted in a fixed (canonical) order and only their `top` changes on a reorder, so
+// each element keeps its identity and the native transition slides it, however children are keyed.
+const bySlotStable = (list) =>
+  list.map((item, slot) => ({ item, slot }))
+    .sort((a, b) => glanceCanonIndex(a.item.id) - glanceCanonIndex(b.item.id) || a.slot - b.slot);
 
 export function agentIcon(agent, size) {
   const path = AGENT_META[agent]?.icon ?? "mods/agent-usage-gui/claude.svg";
@@ -307,7 +312,7 @@ export default class Glance {
       .flex_none()
       .h(slotsHeight(pools.length, POOL_H, POOL_GAP))
       .my(2);
-    pools.forEach((pool, i) => {
+    for (const { item: pool, slot: i } of bySlotStable(pools)) {
       const name = h_flex()
         .h(18)
         .gap(6)
@@ -341,7 +346,7 @@ export default class Glance {
               .child(this.windowHalf(t, pool, "7d", pool.week, now)),
           ),
       );
-    });
+    }
     // Controls pinned to the top line, outside the pools, so they never move on a reorder.
     const controls = h_flex()
       .absolute()
@@ -434,7 +439,7 @@ export default class Glance {
       .w_full()
       .flex_none()
       .h(slotsHeight(shown.length, RAIL_ROW_H, RAIL_GAP));
-    shown.forEach((row, i) => {
+    for (const { item: row, slot: i } of bySlotStable(shown)) {
       slots.child(
         v_flex()
           .id(`aug-rail-${row.id}`)
@@ -463,7 +468,7 @@ export default class Glance {
           )
           .child(div().w(28).child(this.barTrack(t, row, 2, 0))),
       );
-    });
+    }
     return col.child(slots).child(this.refreshButton(t, now, { rail: true }));
   }
 }

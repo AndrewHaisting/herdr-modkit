@@ -422,23 +422,24 @@ const canonIndex = (id) => {
 export function orderGlancePools(pools, prevIds = null, margin = GLANCE_ORDER_MARGIN) {
   if (!Array.isArray(pools) || !pools.length) return [];
   const items = pools.map((pool) => ({ pool, ...poolHeadroom(pool) }));
-  const hr = (it) => it.headroom ?? -Infinity;
+  // Unknown/out pools carry null headroom; within one tier they compare equal (no NaN maths).
+  const hrDiff = (a, b) => (a.headroom ?? 0) - (b.headroom ?? 0);
   const byCanon = (a, b) => canonIndex(a.pool.id) - canonIndex(b.pool.id);
 
-  if (!Array.isArray(prevIds) || !prevIds.length) {
-    return items
-      .sort((a, b) => a.tier - b.tier || hr(b) - hr(a) || byCanon(a, b))
-      .map((it) => it.pool);
-  }
-
   const seeded = [];
-  for (const id of prevIds) {
+  for (const id of Array.isArray(prevIds) ? prevIds : []) {
     const it = items.find((x) => x.pool.id === id);
     if (it && !seeded.includes(it)) seeded.push(it);
   }
+  // Nothing to stay stable against: sort strictly.
+  if (!seeded.length) {
+    return items
+      .sort((a, b) => a.tier - b.tier || hrDiff(b, a) || byCanon(a, b))
+      .map((it) => it.pool);
+  }
   seeded.push(...items.filter((it) => !seeded.includes(it)).sort(byCanon));
 
-  const beats = (a, b) => a.tier < b.tier || (a.tier === b.tier && hr(a) - hr(b) > margin);
+  const beats = (a, b) => a.tier < b.tier || (a.tier === b.tier && hrDiff(a, b) > margin);
   for (let i = 1; i < seeded.length; i++) {
     for (let j = i; j > 0 && beats(seeded[j], seeded[j - 1]); j--) {
       [seeded[j - 1], seeded[j]] = [seeded[j], seeded[j - 1]];
@@ -447,12 +448,18 @@ export function orderGlancePools(pools, prevIds = null, margin = GLANCE_ORDER_MA
   return seeded.map((it) => it.pool);
 }
 
+/** Canonical position of a pool id (Claude, Codex, AGY, AGY 3P; unknown ids last). */
+export function glanceCanonIndex(id) {
+  return canonIndex(id);
+}
+
 /** Orders rail rows to match an ordered list of pool ids (rows share ids with pools). */
 export function orderGlanceRows(rows, orderedIds) {
   if (!Array.isArray(rows)) return [];
+  const ids = orderedIds ?? [];
   const rank = (id) => {
-    const i = (orderedIds ?? []).indexOf(id);
-    return i < 0 ? Infinity : i;
+    const i = ids.indexOf(id);
+    return i < 0 ? ids.length : i;
   };
   return rows
     .map((row, i) => ({ row, i }))
