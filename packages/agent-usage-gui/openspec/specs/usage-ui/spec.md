@@ -10,7 +10,7 @@ Defines the Herdr integration, compact sidebar widget, and full usage dashboard 
 The package SHALL register `agent-usage-gui` as a Herdr dialog overlay (`width: 1160`, `height: 0.9`, `place: "none"`) with a command palette entry in group `"Usage"` invoking `mod.open`, and ship `keys.json` binding global `cmd-shift-u` to `mod.open:agent-usage-gui`. When mounted with `props.role === "side"`, the mod SHALL render the sidebar widget instead of the dialog.
 
 #### Scenario: Opening via keybinding or command palette
-- **WHEN** the user presses `Cmd+Shift+U` or selects `"Agent Usage (Claude, Codex, Antigravity)"` from the palette
+- **WHEN** the user presses `Cmd+Shift+U` or selects `"Agent Usage (Claude, ChatGPT, Antigravity)"` from the palette
 - **THEN** Herdr opens `agent-usage-gui` as a dialog overlay
 
 #### Scenario: Mounting as a sidebar block
@@ -44,8 +44,8 @@ When the sidebar layout width is narrower than `160px`, the sidebar widget SHALL
 - **THEN** the widget renders the vertical rail layout instead of expanded rows
 
 #### Scenario: Rail follows headroom order
-- **WHEN** Codex has the most pace headroom
-- **THEN** Codex's row is the top row of the rail
+- **WHEN** ChatGPT has the most pace headroom
+- **THEN** ChatGPT's row is the top row of the rail
 
 #### Scenario: Rail refresh button reflects background poll
 - **WHEN** a background `--limits` poll is in flight in rail mode
@@ -95,12 +95,12 @@ Below the chart, the dialog SHALL render a 3-column breakdown — Projects (up t
 When the sidebar layout width is at least `160px`, the sidebar widget SHALL render each sidebar pool in glance headroom order. Each pool SHALL have a name line (agent icon and label) above a row holding the pool's 5h window on the left and its 7d window on the right, in equal halves. The expanded container SHALL include extra bottom padding (`14px` on the outer wrapper plus `2px` on the list, vs `6px` top wrapper padding) so the bottom quota bar has clear breathing room above the lower edge of the sidebar block.
 
 #### Scenario: Both windows are visible for every agent
-- **WHEN** limits contain Claude (5h `25%`, 7d `40%`) and Codex (short `10%`, 7d `55%`)
-- **THEN** the expanded sidebar shows a Claude name line with `5h 25%` and `7d 40%` beneath it, and a Codex name line with `5h 10%` and `7d 55%` beneath it
+- **WHEN** limits contain Claude (5h `25%`, 7d `40%`) and ChatGPT (short `10%`, 7d `55%`)
+- **THEN** the expanded sidebar shows a Claude name line with `5h 25%` and `7d 40%` beneath it, and a ChatGPT name line with `5h 10%` and `7d 55%` beneath it
 
 #### Scenario: Most headroom on top
-- **WHEN** Codex has more pace headroom than Claude by more than the hysteresis margin
-- **THEN** Codex's pool is rendered above Claude's
+- **WHEN** ChatGPT has more pace headroom than Claude by more than the hysteresis margin
+- **THEN** ChatGPT's pool is rendered above Claude's
 
 #### Scenario: Stale pool is dimmed
 - **WHEN** a pool is stale
@@ -184,18 +184,18 @@ When mounted in a Herdr layout block, the sidebar usage widget SHALL request a b
 - **THEN** the widget applies its measured height to that block
 
 ### Requirement: Bundled agent icons
-The usage panel SHALL use bundled SVGs for Claude, Codex, and Antigravity.
+The usage panel SHALL use bundled SVGs for Claude, ChatGPT, and Antigravity matching the custom sidebar. The panel SHALL display `codex` usage as ChatGPT in labels, filters and tooltips.
 
 #### Scenario: An agent icon is rendered
 - **WHEN** the sidebar widget or dashboard renders an agent icon
-- **THEN** Claude uses the terracotta pixel-art icon, Codex uses the white knot, and Antigravity uses the gradient arch
+- **THEN** Claude uses the terracotta pixel-art icon, ChatGPT uses the white knot at 80% opacity, and Antigravity uses the gradient arch
 
 ### Requirement: Animated glance reordering
 When the glance order changes, each pool (expanded) or row (rail) SHALL slide smoothly from its old slot to its new one using a native eased transition of about `350ms`. Rows SHALL NOT jump or flash. Rows whose slot did not change SHALL stay still. The animation SHALL run natively and SHALL NOT rely on redraw timers.
 
 #### Scenario: Two agents swap places
-- **WHEN** a poll makes Codex overtake Claude in the expanded glance
-- **THEN** Codex's pool slides up into the top slot while Claude's slides down into Codex's old slot, both over about `350ms` with ease-in-out easing
+- **WHEN** a poll makes ChatGPT overtake Claude in the expanded glance
+- **THEN** ChatGPT's pool slides up into the top slot while Claude's slides down into ChatGPT's old slot, both over about `350ms` with ease-in-out easing
 
 #### Scenario: Rail reorders smoothly
 - **WHEN** the rail order changes
