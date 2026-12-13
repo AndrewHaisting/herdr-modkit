@@ -1,0 +1,1 @@
+Compare absolute forecast times using the weekly card’s personalized forecast when available. Interpolate the short forecast at the weekly cutoff so the line ends at the expected short usage. Clip the visible wait to the earlier reset. Keep the sidebar and the weekly chart unchanged.
