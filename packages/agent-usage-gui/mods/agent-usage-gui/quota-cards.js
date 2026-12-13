@@ -2,7 +2,7 @@ import { div } from "gpui-kit";
 import { h_flex, v_flex } from "gpui-base";
 import { agentIcon } from "./glance.js";
 import { chart, fade, quotaDuration, resetText, tone, usedUpText } from "./quota-chart.js";
-import { laneLevel, projection } from "./quota-forecast.js";
+import { laneLevel, projection, weeklyCutoff } from "./quota-forecast.js";
 import { quotaInfo } from "./quota-info.js";
 
 let hoveredInfo = null;
@@ -12,15 +12,18 @@ function card(pool, weekly, t, now) {
   const duration = weekly ? "Weekly" : "5H";
   const id = `quota-${pool.id}-${duration}`;
   const pr = projection(w, weekly);
+  const cutoff = weekly ? null : weeklyCutoff(w, pr, pool.week);
   const state = laneLevel(w, pr);
   const verdict = { hot: "almost gone", tight: "running tight", ok: "on pace" };
   const status = !w ? (weekly ? "No weekly limit" : "No 5-hour limit")
     : w.ev.expired ? "awaiting update"
     : state === "out" ? usedUpText(w, weekly)
     : w.resetUnknown ? "reset time unavailable"
+    : cutoff ? `Weekly limit in ${quotaDuration(cutoff.at - now)}`
     : pr?.capped ? `runs out in ${quotaDuration(pr.at - w.now)}`
     : `${verdict[state]} · ${resetText(w)}`;
-  const color = pool.subdued || !w ? t.dim : w.ev.expired || state === "ok" ? t.muted : tone(state, t);
+  const color = pool.subdued || !w ? t.dim : cutoff ? tone("hot", t)
+    : w.ev.expired || state === "ok" ? t.muted : tone(state, t);
   const box = v_flex().relative().flex_1().min_w(0).rounded(10).border_1().border_color(t.border)
     .bg(fade(t.foreground, 0.025)).px(16).py(14);
   const head = h_flex().items_center().gap(9)
@@ -31,7 +34,7 @@ function card(pool, weekly, t, now) {
     .child(div().flex_none().text_size(13).font_semibold().text_color(t.muted).child(duration))
     .child(div().flex_1())
     .child(div().min_w(0).truncate().text_right().text_size(13).text_color(color).child(status));
-  const info = quotaInfo(w, state, pr);
+  const info = quotaInfo(w, state, pr, cutoff);
   if (info) {
     const active = hoveredInfo === id;
     const iconColor = active ? t.foreground : t.muted;
@@ -47,7 +50,7 @@ function card(pool, weekly, t, now) {
       }));
   }
   box.child(head).child(div().w_full().mt(12)
-    .child(chart(w, { t, days: weekly, markerId: `${id}-marker`, now, subdued: pool.subdued })));
+    .child(chart(w, { t, pr, cutoff, days: weekly, markerId: `${id}-marker`, now, subdued: pool.subdued })));
   if (info && hoveredInfo === id) {
     box.child(v_flex().absolute().right(14).top(35).w(300).max_w("92%").gap(4).px(12).py(9)
       .bg(t.chrome).border_1().border_color(t.border).rounded(7).shadow_sm()

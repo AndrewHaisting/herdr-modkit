@@ -30,3 +30,19 @@ export function laneLevel(w, pr) {
   if (w.pct >= 90) return "hot";
   return w.pct >= 75 || pr?.pj >= 85 ? "tight" : "ok";
 }
+
+/** Clip the short forecast at the same pool's earlier weekly cap. */
+export function weeklyCutoff(short, pr, week) {
+  if (!pr) return null;
+  const weekly = projection(week, true);
+  if (!weekly?.capped || weekly.at <= short.now || weekly.at >= short.resets ||
+      (pr.capped && weekly.at >= pr.at)) return null;
+
+  const end = pr.capped ? pr.at : short.resets;
+  const fraction = (weekly.at - short.now) / (end - short.now);
+  return {
+    at: weekly.at,
+    until: Math.min(week.resets, short.resets),
+    y: short.pct + fraction * (pr.y - short.pct),
+  };
+}

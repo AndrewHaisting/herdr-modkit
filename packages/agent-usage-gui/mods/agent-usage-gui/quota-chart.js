@@ -1,4 +1,4 @@
-import { laneLevel, projection } from "./quota-forecast.js";
+import { laneLevel } from "./quota-forecast.js";
 import { div, PathBuilder } from "gpui-kit";
 import { HOUR_MS, levelColor, fmtDuration, fmtReset } from "./pace.js";
 
@@ -61,11 +61,10 @@ function thin(pts, n) {
   return out;
 }
 
-export function chart(w, { t, days, markerId, now, subdued }) {
+export function chart(w, { t, pr, cutoff, days, markerId, now, subdued }) {
   const h = 80;
   const usable = w?.series != null;
   const rhythm = usable && days && w.rhythm;
-  const pr = projection(w, days);
   const exhausted = usable && w.usedUpAt != null;
   const lv = laneLevel(w, pr);
   const c = subdued ? t.dim : tone(lv, t);
@@ -75,13 +74,15 @@ export function chart(w, { t, days, markerId, now, subdued }) {
   const X = (ms) => ((ms - w.start) / w.windowMs) * 100;
   const Y = (pct) => 100 - clamp(pct);
   const xNow = clamp(X(exhausted ? w.usedUpAt : w.now));
-  const waitAt = exhausted ? w.usedUpAt : pr?.capped ? pr.at : null;
+  const waitAt = exhausted ? w.usedUpAt : cutoff ? cutoff.at : pr?.capped ? pr.at : null;
   const waitStart = waitAt == null ? 100 : clamp(X(waitAt));
   const pts = thin(w.series ?? [], 48).map((s) => [P(X(s.t)), P(Y(s.pct))]);
   if (!pts.length) pts.push([P(0), P(100)], [P(xNow), P(Y(w.pct))]);
 
+  const warning = cutoff && !subdued ? tone("hot", t) : c;
   if (waitAt != null) {
-    box.child(div().absolute().left(P(waitStart)).right(0).top(0).bottom(0).bg(fade(c, 0.09)));
+    const waitEnd = cutoff ? X(cutoff.until) : 100;
+    box.child(div().absolute().left(P(waitStart)).right(P(100 - waitEnd)).top(0).bottom(0).bg(fade(warning, 0.09)));
   }
   const axis = div().relative().w_full().h(20);
   const weekday = (ms) => ["Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat"][new Date(ms).getDay()];
@@ -137,22 +138,25 @@ export function chart(w, { t, days, markerId, now, subdued }) {
   if (pr) {
     const line = PathBuilder.stroke(1.2);
     if (pr.path) line.add_polygon(thin(pr.path, 64).map(coords), false);
-    else line.move_to(P(xNow), P(Y(w.pct))).line_to(P(pr.x), P(Y(pr.y)));
+    else line.move_to(P(xNow), P(Y(w.pct))).line_to(P(cutoff ? waitStart : pr.x), P(Y(cutoff?.y ?? pr.y)));
     box.child(layer(line.dash_array([3, 3]).build(), fade(c, 0.85)));
-    // runs out before reset: a ring where the projection meets the cap (vertical lines are reserved for 'now')
-    if (pr.capped) box.child(div().absolute().left(P(pr.x)).top(0).size(9).ml(-4.5).mt(-4.5).rounded(5).border_2().border_color(c).bg(t.background ?? t.chrome));
+    if (cutoff) {
+      box.child(div().absolute().left(P(waitStart)).top(0).bottom(0).w(2).ml(-1).bg(warning));
+    } else if (pr.capped) box.child(div().absolute().left(P(pr.x)).top(0).size(9).ml(-4.5).mt(-4.5).rounded(5).border_2().border_color(c).bg(t.background ?? t.chrome));
   }
   box.child(div().absolute().left(P(xNow)).top(P(Y(w.pct))).size(6).ml(-3).mt(-3).rounded(3).bg(c));
   if (waitAt != null) {
+    const waitUntil = cutoff?.until ?? w.resets;
     const wait = div().absolute().right(5).bottom(4).px(4).rounded(3)
-      .text_size(10.5).text_color(c).child(`${quotaDuration(w.resets - (exhausted ? now : waitAt))} wait`);
-    if (waitStart > 76) wait.bg(t.background ?? t.chrome);
+      .text_size(10.5).text_color(warning).child(`${quotaDuration(waitUntil - (exhausted ? now : waitAt))} wait`);
+    if (cutoff) wait.right(P(100 - X(waitUntil))).mr(5);
+    if (waitStart > 76 || cutoff) wait.bg(t.background ?? t.chrome);
     box.child(wait);
     // Give the marker a larger pointer target without enlarging the visible mark.
     const time = exhausted ? elapsedLabel(now - waitAt)
       : days ? `${weekday(waitAt)} ${quotaClock(waitAt)}` : quotaClock(waitAt);
-    const tip = exhausted ? `used up ${time}` : `Projected to run out at ${time}`;
-    box.child(div().id(markerId).absolute().left(P(waitStart)).top(-10).ml(-10).size(20)
+    const tip = cutoff ? `Weekly limit projected at ${time}` : exhausted ? `used up ${time}` : `Projected to run out at ${time}`;
+    box.child(div().id(markerId).absolute().left(P(waitStart)).top(-10).ml(-10).w(20).h(cutoff ? h + 10 : 20)
       .accessibility_label(tip)
       .on_hover((over, cx) => {
         if (!over && hoveredLimit !== markerId) return;
@@ -160,13 +164,13 @@ export function chart(w, { t, days, markerId, now, subdued }) {
         cx.notify();
       }));
     if (hoveredLimit === markerId) {
-      // Keep the popover below the hit area so it cannot steal hover.
+      // Keep the popover clear of the marker hit area.
       const popover = div().absolute().top(13).flex().flex_row().items_center().gap(6)
         .rounded(6).border_1().border_color(t.border).bg(t.chrome).shadow_sm().px(8).py(5)
-        .child(div().text_size(11).text_color(t.muted).child(exhausted ? "used up" : "runs out"))
-        .child(div().text_size(12).font_semibold().text_color(c).child(time));
-      if (waitStart > 50) popover.right(P(100 - waitStart)).mr(-6);
-      else popover.left(P(waitStart)).ml(-6);
+        .child(div().text_size(11).text_color(t.muted).child(cutoff ? "Weekly limit" : exhausted ? "used up" : "runs out"))
+        .child(div().text_size(12).font_semibold().text_color(warning).child(time));
+      if (waitStart > 50) popover.right(P(100 - waitStart)).mr(cutoff ? 12 : -6);
+      else popover.left(P(waitStart)).ml(cutoff ? 12 : -6);
       box.child(popover);
     }
   }

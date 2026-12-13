@@ -1,6 +1,11 @@
-export function quotaInfo(w, state, pr) {
+export function quotaInfo(w, state, pr, cutoff = null) {
   if (!w?.ev || w.ev.expired || state === "out") return null;
   if (w.resetUnknown) return { title: "Usage", text: "The provider hasn’t reported a reset time." };
+
+  if (cutoff) return {
+    title: "Weekly limit first",
+    text: "The line marks the projected weekly limit. Shading shows the wait within this window.",
+  };
 
   const weekly = w.key === "7d";
   const source = "activity across all providers on this device";
