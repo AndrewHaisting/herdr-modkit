@@ -2,9 +2,9 @@
 
 ## 1. Cadence, retry, and ownership rules
 
-- [x] 1.1 Update `packages/tab-namer/hooks/tab-namer.sh` to use delta-3 cadence (`last_count == 0 || (count - last_count) >= 3`) on `Stop` while preserving immediate prompt-1 naming on `UserPromptSubmit`/`PreInvocation` with `Stop` fallback, and recognize ` (fork)` tab names as auto-overwritable. Verify by running `bash packages/tab-namer/test/tab-namer.test.sh` after updating cadence and ownership tests in 1.2.
-- [x] 1.2 Update `packages/tab-namer/test/tab-namer.test.sh` to cover prompt-1 early naming, skipping prompts 2 and 3, refreshing at prompts 4 and 7 (Claude Code and Antigravity), automatic retry on prompt 2 after a failed prompt-1 call, and auto-overwriting ` (fork)` tab names while leaving manually named tabs untouched. Verify `bash packages/tab-namer/test/tab-namer.test.sh` passes.
-- [x] 1.3 Update `packages/tab-namer/README.md` and header comments in `packages/tab-namer/hooks/tab-namer.sh` to document the prompt 1 + every 3 prompts (`4, 7, 10, ...`) cadence, retry behavior, and ` (fork)` tab handling. Verify README matches implemented behavior.
+- [x] 1.1 Update `packages/tab-namer/hooks/tab-namer.sh` to use delta-3 cadence (`last_count == 0 || (count - last_count) >= 3`) on `Stop` while preserving immediate prompt-1 naming on `UserPromptSubmit`/`PreInvocation` with `Stop` fallback. Verify by running `bash packages/tab-namer/test/tab-namer.test.sh` after updating cadence and ownership tests in 1.2.
+- [x] 1.2 Update `packages/tab-namer/test/tab-namer.test.sh` to cover prompt-1 early naming, skipping prompts 2 and 3, refreshing at prompts 4 and 7 (Claude Code and Antigravity), automatic retry on prompt 2 after a failed prompt-1 call, and leaving manually named tabs untouched. Verify `bash packages/tab-namer/test/tab-namer.test.sh` passes.
+- [x] 1.3 Update `packages/tab-namer/README.md` and header comments in `packages/tab-namer/hooks/tab-namer.sh` to document the prompt 1 + every 3 prompts (`4, 7, 10, ...`) cadence and retry behavior. Verify README matches implemented behavior.
 
 ## 2. Concurrency-safe state persistence
 

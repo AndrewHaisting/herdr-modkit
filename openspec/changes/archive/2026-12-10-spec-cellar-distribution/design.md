@@ -3,7 +3,7 @@
 ## Context
 
 See `proposal.md` for motivation. Today `./cellar` (a 281-line POSIX shell script at the repo root) is the sole distribution mechanism for packages under `packages/<name>/`. Two packages already exercise parts of `./cellar` in their own test suites:
-- `packages/fork-session/test/install.test.sh` tests mod symlinking and `keys.json` merge/save/restore/symlink preservation.
+- `test/cellar.test.sh` tests mod symlinking and `keys.json` merge/save/restore/symlink preservation.
 - `packages/tab-namer/test/tab-namer.test.sh` tests `claude-hooks.json` and `agy-hooks.json` install/remove, idempotency, missing-file creation, and corrupt-JSON refusal.
 
 However, several root-level `./cellar` behaviors (`list` output and blurb stripping, `--copy`, overwrite protection on non-symlink destinations, foreign-symlink skip on remove, missing `keys.json` warning, multiple-package invocations, and CLI error handling) have no direct automated tests, and the root `openspec/specs/` directory is empty.
@@ -13,11 +13,11 @@ However, several root-level `./cellar` behaviors (`list` output and blurb stripp
 **Goals:**
 - Document the exact observable behavior of `./cellar` and the root package layout contract across four cohesive capability specs.
 - Verify every specified requirement against the current `./cellar` implementation using isolated, temporary-directory tests.
-- Keep `packages/cellar-openspec-gui/openspec/` untouched and keep individual package internals (`tab-namer`, `fork-session`, `cellar-openspec-gui`) out of root `openspec/specs/`.
+- Keep `packages/cellar-openspec-gui/openspec/` untouched and keep individual package internals (`tab-namer`, `cellar-openspec-gui`) out of root `openspec/specs/`.
 
 **Non-Goals:**
 - Changing `./cellar`, `README.md`, or `AGENTS.md`.
-- Adding OpenSpec directories or specs for `tab-namer` or `fork-session`.
+- Adding OpenSpec directories or specs for `tab-namer`.
 - Migrating `packages/cellar-openspec-gui/openspec/` to the repo root.
 
 ## Decisions
@@ -28,13 +28,13 @@ We split the baseline into `package-layout`, `cellar-mods`, `cellar-keys`, and `
 - **Alternative considered:** One monolithic `cellar` spec. Rejected because it would quickly become a catch-all and make future deltas noisy.
 
 ### 2. Root `openspec/` covers distribution and root docs only
-Individual packages either remain unspecced (`tab-namer`, `fork-session`) or keep their own package-local `openspec/` (`cellar-openspec-gui`).
+Individual packages either remain unspecced (`tab-namer`) or keep their own package-local `openspec/` (`cellar-openspec-gui`).
 - **Rationale:** Matches the repo's monorepo-of-mods structure where `./cellar` and `README.md` are the only shared root surface.
 
 ### 3. Add a root `test/cellar.test.sh` for untested CLI behaviors
-During apply, add a lightweight POSIX shell test script at `test/cellar.test.sh` covering the `package-layout`, `cellar-mods`, and remaining `cellar-keys`/`cellar-hooks` scenarios not already covered by `packages/fork-session/test/install.test.sh` and `packages/tab-namer/test/tab-namer.test.sh`.
+During apply, add a lightweight POSIX shell test script at `test/cellar.test.sh` covering the `package-layout`, `cellar-mods`, and remaining `cellar-keys`/`cellar-hooks` scenarios not already covered by `packages/tab-namer/test/tab-namer.test.sh`.
 - **Rationale:** Keeps test verification fast, zero-dependency (POSIX `sh` + `jq`, same as `./cellar`), and strictly isolated via `HERDR_APP_HOME`, `CLAUDE_CONFIG_DIR`, `AGY_CONFIG_DIR`, and a stub `herdr-app` binary on `PATH`.
-- **Alternative considered:** Adding those tests inside `packages/fork-session/test/` or `packages/tab-namer/test/`. Rejected because `list`, `--copy`, and CLI dispatch belong to `./cellar` itself, not to any single package.
+- **Alternative considered:** Adding those tests inside `packages/tab-namer/test/`. Rejected because `list`, `--copy`, and CLI dispatch belong to `./cellar` itself, not to any single package.
 
 ## Risks / Trade-offs
 

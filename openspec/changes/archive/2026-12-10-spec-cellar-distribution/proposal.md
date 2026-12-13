@@ -7,7 +7,7 @@ The repo root now has an `openspec/` directory for repo-wide distribution and do
 ## What Changes
 
 - Add baseline specs for the repo's distribution CLI (`./cellar`) and package layout/documentation conventions, describing existing behavior as it works today. No new behavior.
-- Leave `./cellar`, `README.md`, `AGENTS.md`, and individual package internals (`tab-namer`, `fork-session`, `cellar-openspec-gui`) unchanged.
+- Leave `./cellar`, `README.md`, `AGENTS.md`, and individual package internals (`tab-namer`, `cellar-openspec-gui`) unchanged.
 - Add a focused test verification pass covering existing `./cellar` behaviors that are specified but not yet directly exercised by automated tests (e.g., `list`, `--copy`, mod install/remove guards, and CLI error handling), using temporary directories so the machine's live Herdr, Claude, and Antigravity configs are never touched.
 - Record any minor edge-case gaps discovered while checking the specs against `./cellar` as follow-up notes in `design.md`, rather than changing `./cellar` in this baseline change.
 
