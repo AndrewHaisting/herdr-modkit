@@ -7,7 +7,6 @@ A cellar of [Herdr](https://herdr.dev) mods. Have a look around, take what you n
 | Mod | What it does |
 | --- | --- |
 | [agent-usage-gui](packages/agent-usage-gui) | Track quotas, pace, tokens, projects, models, and activity across Claude Code, Codex, and Antigravity (`agy`). |
-| [fork-session](packages/fork-session) | Press Cmd+Shift+T in a Claude Code or Codex tab to fork its conversation into a new tab. |
 | [herdr-usage](packages/herdr-usage) | Open a placeholder panel from Herdr’s command palette. |
 | [tab-namer](packages/tab-namer) | Keeps each Claude Code, Codex and Antigravity (`agy`) tab named after what the session is doing now. Agent hooks, no mod. |
 

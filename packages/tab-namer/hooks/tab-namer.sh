@@ -150,7 +150,7 @@ run() {
   tab_key=${tab_id//[^a-zA-Z0-9._-]/_}
   tf="$STATE/tab-$tab_key.json"
   tab_last_name=$(jq -r '.name // empty' "$tf" 2>/dev/null | head -1)
-  if ! [[ "$tab_name" =~ ^[0-9]+$ || -z "$tab_name" || "$tab_name" == *" (fork)" || ( -n "$last_name" && "$tab_name" == "$last_name" ) || ( -n "$tab_last_name" && "$tab_name" == "$tab_last_name" ) ]]; then
+  if ! [[ "$tab_name" =~ ^[0-9]+$ || -z "$tab_name" || ( -n "$last_name" && "$tab_name" == "$last_name" ) || ( -n "$tab_last_name" && "$tab_name" == "$tab_last_name" ) ]]; then
     echo "$(date '+%F %T') $MODE: named by someone else, skipping" >>"$STATE/log"
     atomic_write "$sf" "$(jq -n --argjson c "$count" --arg n "$last_name" '{count:$c, name:$n}')"
     return

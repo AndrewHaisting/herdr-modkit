@@ -75,7 +75,7 @@ That bounds the hook's session excerpts at **480 characters**, down from five 40
 
 ## Data and permissions
 
-The hook looks up HC_TERMINAL_ID in Herdr and skips naming outside Herdr. It accepts empty or numeric names, names ending in ` (fork)`, and names matching saved session or tab state. Choose a distinct manual name to opt out. It checks the tab again before renaming. This check and the rename are separate operations.
+The hook looks up HC_TERMINAL_ID in Herdr and skips naming outside Herdr. It accepts empty or numeric names, and names matching saved session or tab state. Choose a distinct manual name to opt out. It checks the tab again before renaming. This check and the rename are separate operations.
 
 Model mode starts the CLI in the state directory with the terminal ID cleared to prevent recursion. It uses your CLI account, configuration and provider policies. Confirm your organization permits this additional processing. Treat excerpts as untrusted input. A naming instruction cannot guarantee that a model ignores embedded commands.
 

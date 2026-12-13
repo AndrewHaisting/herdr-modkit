@@ -123,10 +123,6 @@ check "claude: non-zero CLI exit does not rename tab" '! [ -s "$T/do.log" ]'
 transcript 2; hook
 check "claude: retries automatically on prompt 2 after failed prompt 1" renamed
 
-# Forked tab ("... (fork)") is auto-overwritable even without matching tab state.
-rm -rf "$T/home/.local"; echo "Old topic (fork)" >"$T/tab_name"; transcript 1; hook
-check "claude: renames a forked tab ending with (fork)" renamed
-
 # Active session lock skips concurrent invocation; stale lock (>60s) is reclaimed.
 rm -rf "$T/home/.local"; echo 1 >"$T/tab_name"; transcript 1
 mkdir -p "$T/home/.local/state/herdr-tab-namer/s1.lock"
@@ -211,11 +207,6 @@ check "agy: renames at prompt 7 (every 3rd prompt)" agy_renamed
 echo "my agy tab" >"$T/tab_name"; agy_transcript 10
 agy_hook --agy >/dev/null
 check "agy: leaves a tab you named alone" '! [ -s "$T/do.log" ]'
-
-# Forked tab is auto-overwritable in Antigravity too.
-rm -rf "$T/home/.local"; echo "Old agy topic (fork)" >"$T/tab_name"; agy_transcript 1
-agy_hook --agy >/dev/null
-check "agy: renames a forked tab ending with (fork)" agy_renamed
 
 # New Antigravity session in a tab previously named by tab-namer still renames.
 echo "Previous session name" >"$T/tab_name"

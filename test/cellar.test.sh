@@ -46,7 +46,6 @@ check "list prints PACKAGE STATUS WHAT header" \
   'printf "%s\n" "$out_list" | head -n 1 | grep -Eq "^PACKAGE +STATUS +WHAT$"'
 check "list shows uninstalled packages with - status" \
   'printf "%s\n" "$out_list" | grep -Eq "^herdr-usage +- +" \
-   && printf "%s\n" "$out_list" | grep -Eq "^fork-session +- +" \
    && printf "%s\n" "$out_list" | grep -Eq "^tab-namer +- +"'
 check "list strips Markdown links from blurbs" \
   '! printf "%s\n" "$out_list" | grep -Eq "\[[^]]+\]\([^)]+\)"'
@@ -61,9 +60,9 @@ err_cmd=$("$ROOT/cellar" bogus 2>&1 >/dev/null || true)
 check "unknown command exits non-zero with cellar: diagnostic" \
   '! "$ROOT/cellar" bogus >/dev/null 2>&1 && printf "%s" "$err_cmd" | grep -q "^cellar:"'
 
-err_flag=$("$ROOT/cellar" install --bogus fork-session 2>&1 >/dev/null || true)
+err_flag=$("$ROOT/cellar" install --bogus herdr-usage 2>&1 >/dev/null || true)
 check "unknown install flag exits non-zero with cellar: diagnostic" \
-  '! "$ROOT/cellar" install --bogus fork-session >/dev/null 2>&1 && printf "%s" "$err_flag" | grep -q "^cellar:"'
+  '! "$ROOT/cellar" install --bogus herdr-usage >/dev/null 2>&1 && printf "%s" "$err_flag" | grep -q "^cellar:"'
 
 err_no_install=$("$ROOT/cellar" install 2>&1 >/dev/null || true)
 check "install with no args exits non-zero with cellar: diagnostic" \
@@ -165,12 +164,62 @@ check "remove accepts multiple packages in one command" \
 
 # --- 3. cellar-keys & cellar-hooks extras -----------------------------------
 
+# Exercise a key-bearing package without relying on the current catalog.
+(
+cp "$ROOT/cellar" "$T/cellar"
+ROOT="$T"
+APP="$T/key-test"
+export HERDR_APP_HOME="$APP"
+mkdir -p "$ROOT/packages/sample/mods/sample" "$APP"
+echo '{"global":{"cmd-shift-t":"mod.open:sample"}}' >"$ROOT/packages/sample/keys.json"
+
 # Missing Herdr keys.json warns without failing install
-rm -f "$HERDR_APP_HOME/keys.json"
-err_nokeys=$("$ROOT/cellar" install fork-session 2>&1 >/dev/null)
-check "missing keys.json warns on stderr without failing mod install" \
-  '[ -L "$HERDR_APP_HOME/mods/fork-session" ] && printf "%s" "$err_nokeys" | grep -q "keys.json"'
-"$ROOT/cellar" remove fork-session >/dev/null
+err_nokeys=$("$ROOT/cellar" install sample 2>&1 >/dev/null)
+[ -L "$APP/mods/sample" ]
+printf "%s" "$err_nokeys" | grep -q "keys.json"
+"$ROOT/cellar" remove sample >/dev/null
+
+fail() { echo "FAIL: $*" >&2; exit 1; }
+key() { jq -c ".global[\"cmd-shift-t\"]" "$APP/keys.json"; }
+
+cat > "$APP/keys.json" <<'JSON'
+{ "global": { "cmd-t": { "command": "tab.new", "args": { "argv": ["claude"] } }, "cmd-shift-t": "tab.new" },
+  "terminal": { "cmd-c": "terminal.copy" } }
+JSON
+
+"$ROOT/cellar" install sample >/dev/null
+[ -L "$APP/mods/sample" ] || fail "mod not linked"
+[ "$(key)" = '"mod.open:sample"' ] || fail "not bound: $(key)"
+[ "$(jq -c '.global["cmd-t"].args.argv' "$APP/keys.json")" = '["claude"]' ] || fail "other keys changed"
+[ "$(jq -r '.terminal["cmd-c"]' "$APP/keys.json")" = terminal.copy ] || fail "other sections changed"
+
+# A reinstall must not save our own binding as the "old" one.
+"$ROOT/cellar" install sample >/dev/null
+"$ROOT/cellar" remove sample >/dev/null
+[ ! -e "$APP/mods/sample" ] || fail "mod not removed"
+[ "$(key)" = '"tab.new"' ] || fail "old binding not restored: $(key)"
+[ ! -e "$APP/.cellar/sample.keys.json" ] || fail "saved bindings left behind"
+
+# A key that was unbound before goes back to unbound.
+jq 'del(.global["cmd-shift-t"])' "$APP/keys.json" > "$APP/k" && mv "$APP/k" "$APP/keys.json"
+"$ROOT/cellar" install sample >/dev/null
+"$ROOT/cellar" remove sample >/dev/null
+[ "$(key)" = null ] || fail "should be unbound: $(key)"
+
+# If you rebind the key yourself, remove leaves it alone.
+"$ROOT/cellar" install sample >/dev/null
+jq '.global["cmd-shift-t"] = "pane.zoom"' "$APP/keys.json" > "$APP/k" && mv "$APP/k" "$APP/keys.json"
+"$ROOT/cellar" remove sample >/dev/null
+[ "$(key)" = '"pane.zoom"' ] || fail "your own binding was changed: $(key)"
+
+# keys.json kept as a symlink (dotfiles) stays one.
+mv "$APP/keys.json" "$APP/real-keys.json" && ln -s "$APP/real-keys.json" "$APP/keys.json"
+"$ROOT/cellar" install sample >/dev/null
+[ -L "$APP/keys.json" ] || fail "keys.json symlink replaced"
+[ "$(key)" = '"mod.open:sample"' ] || fail "not bound through symlink"
+
+echo "ok - sample install/remove"
+)
 
 # Symlinked hook config files remain symlinks
 mkdir -p "$CLAUDE_CONFIG_DIR" "$AGY_CONFIG_DIR"

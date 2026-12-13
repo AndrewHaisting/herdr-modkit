@@ -13,8 +13,8 @@
 
 ## 3. cellar-keys and cellar-hooks verification
 
-- [x] 3.1 Add missing-`keys.json` warning and symlinked-hook-config preservation checks to `test/cellar.test.sh` (covering the scenarios not already tested by `packages/fork-session/test/install.test.sh` and `packages/tab-namer/test/tab-namer.test.sh`). Verify `sh test/cellar.test.sh` passes.
-- [x] 3.2 Run the existing package-level cellar tests (`sh packages/fork-session/test/install.test.sh` and `bash packages/tab-namer/test/tab-namer.test.sh`) alongside `sh test/cellar.test.sh` and verify all suites pass.
+- [x] 3.1 Add missing-`keys.json` warning and symlinked-hook-config preservation checks to `test/cellar.test.sh` (covering the scenarios not already tested by `packages/tab-namer/test/tab-namer.test.sh`). Verify `sh test/cellar.test.sh` passes.
+- [x] 3.2 Run the existing package-level cellar tests (`bash packages/tab-namer/test/tab-namer.test.sh`) alongside `sh test/cellar.test.sh` and verify all suites pass.
 
 ## Workflow follow-up
 
