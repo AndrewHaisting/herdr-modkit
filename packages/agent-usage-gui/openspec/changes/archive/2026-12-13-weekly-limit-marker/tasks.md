@@ -1,0 +1,3 @@
+- [x] Compare forecasts and clip the 5H chart.
+- [x] Explain the weekly marker in the header and hover text.
+- [x] Test forecast boundaries and run the native checker with a weekly cutoff.
