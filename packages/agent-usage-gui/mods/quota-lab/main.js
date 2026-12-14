@@ -1,14 +1,8 @@
 import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { appHome, checking, exec, theme, closeOverlay, props } from "herdr";
+import { tokens, findings } from "./summary.js";
 
-function tokens(n) {
-  if (n == null) return "—";
-  for (const [scale, unit] of [[1e9, "B"], [1e6, "M"], [1e3, "K"]]) {
-    if (n >= scale) return Number((n / scale).toPrecision(3)) + unit;
-  }
-  return String(Math.round(n));
-}
 const text = (label, color, size = 13) => div().text_size(size).text_color(color).child(label);
 const note = (label, t) => text(label, t.muted, 12).w_full();
 const row = () => h_flex().w_full().items_center().gap(8).px(12).py(8);
@@ -104,7 +98,12 @@ export default class QuotaLab extends View {
     if (this.error) body.child(note(this.error, t));
     if (!doc && this.busy) body.child(note("Matching quota readings with local usage…", t));
     if (doc) {
-      body.child(title("Estimated tokens at your recent usage mix", t))
+      body.child(v_flex().w_full().gap(5).rounded(8).bg(t.chrome).px(14).py(12)
+        .child(text("What we collect", t.accent, 12).font_semibold())
+        .child(note("Quota Lab keeps 28 days of quota percentages, timestamps, reset times and plan details on this device. It matches changes to input, output and cache counts in local logs. Quota history contains no messages or code.", t))
+        .child(text("What we know so far", t.accent, 12).font_semibold().mt(4))
+        .child(text(findings(doc.windows), t.foreground).w_full()));
+      body.child(title("Estimated tokens at your recent usage mix", t).mt(6))
         .child(estimates(doc, t))
         .child(note("Each sample spans at least 2 percentage points. Estimates use the median of the last 12 samples and start after 3.", t))
         .child(note("The range uses the middle half of observed rates. Test error is the median absolute percentage error on later samples.", t));

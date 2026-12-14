@@ -14,3 +14,7 @@ The usage package SHALL expose Quota Lab through a command palette entry only. T
 #### Scenario: OpenCode activity
 - **WHEN** the local OpenCode database supplies usage by provider
 - **THEN** the dialog shows it separately in seven-day activity and excludes it from subscription estimates
+
+#### Scenario: Understanding the estimates
+- **WHEN** the dialog displays a report
+- **THEN** a summary describes local quota history and retention, and shows learning progress or output tokens per percentage point for the window with the most samples
