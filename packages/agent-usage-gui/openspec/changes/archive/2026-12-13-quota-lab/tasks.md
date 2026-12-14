@@ -1,0 +1,4 @@
+- [x] Record quota history on fast and full collection paths.
+- [x] Estimate remaining tokens and measure prediction errors per quota pool and window.
+- [x] Add a palette-only comparison dialog and read local OpenCode token totals.
+- [x] Verify learning before first open, replay, state isolation, and native rendering.
