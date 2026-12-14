@@ -7,7 +7,7 @@
 // Flags:
 //   --home <dir>        Home directory to scan (default: os.homedir())
 //   --state <dir>       State dir (default: <home>/.local/state/agent-usage-gui). The collector is
-//                       its only writer: agy-quota.json, snapshot.json (full mode), collect.lock
+//                       its only writer: agy-quota.json, quota-history.json, snapshot.json (full mode), collect.lock
 //   --no-state          Disable reading/writing state files (no lock, cache, or snapshot)
 //   --limits            Fast poll mode: collect only current quota limits (skip transcripts)
 //   --force             Bypass cached Antigravity quota TTL
@@ -18,6 +18,7 @@
 //
 // Zero external dependencies; Node >= 18. Outputs one JSON document on stdout.
 
+import { mergeHistory, readings } from "./quota-history.mjs";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -191,7 +192,7 @@ function isDir(p) {
   try { return fs.statSync(p).isDirectory(); } catch { return false; }
 }
 
-function readJson(p) {
+export function readJson(p) {
   try { return JSON.parse(fs.readFileSync(p, "utf8")); } catch { return null; }
 }
 
@@ -699,7 +700,7 @@ function decodeClaudeProjdir(dir) {
   return path.basename(dir).replace(/-/g, "/") || "/";
 }
 
-function scanClaude(home) {
+export function scanClaude(home) {
   const root = path.join(home, ".claude", "projects");
   if (!isDir(root)) return { sessions: [], files: 0, lines: 0 };
   const files = [];
@@ -846,7 +847,7 @@ function scanClaude(home) {
 
 // ------------------------------------------------------------------ Transcripts: Codex
 
-function scanCodex(home) {
+export function scanCodex(home, history = null) {
   const roots = [
     path.join(home, ".codex", "sessions"),
     path.join(home, ".codex", "archived_sessions"),
@@ -883,6 +884,7 @@ function scanCodex(home) {
       if (ts === null) return;
       if (p.rate_limits && typeof p.rate_limits === "object") {
         const parsed = parseCodexRateLimits(p.rate_limits, ts);
+        if (parsed && history) history.push(...readings({ codex: parsed }));
         if (parsed && (!latestLimits || parsed.at > latestLimits.at)) latestLimits = parsed;
       }
       const info = p.info;
@@ -1038,6 +1040,23 @@ export function scanAntigravity(home) {
   return { sessions, files: fileCount, lines: lineCount };
 }
 
+// Short lock acquisition keeps history optional when a different poll is busy.
+export function recordHistory(stateDir, limits, now) {
+  const incoming = readings(limits);
+  if (!stateDir || !incoming.length) return;
+  const lock = acquireLock(stateDir, "history", 0);
+  if (!lock) return;
+  try {
+    const file = path.join(stateDir, "quota-history.json");
+    const old = readJson(file);
+    const latest = Math.max(now, Array.isArray(old) ? old.at(-1)?.at || 0 : 0);
+    const history = mergeHistory(old, incoming, latest);
+    if (JSON.stringify(history) !== JSON.stringify(old)) writeAtomic(file, history);
+  } finally {
+    releaseLock(lock);
+  }
+}
+
 // ------------------------------------------------------------------ Aggregation
 
 export function collect(opts) {
@@ -1049,11 +1068,13 @@ export function collect(opts) {
 
   if (limitsOnly) {
     const codexLim = readCodexLimitsFast(home);
+    const limits = { claude: claudeLim, codex: codexLim, antigravity: agyLim };
+    recordHistory(stateDir, limits, now);
     return {
       v: DOC_VERSION,
       at: now,
       tz: Intl.DateTimeFormat().resolvedOptions().timeZone,
-      limits: { claude: claudeLim, codex: codexLim, antigravity: agyLim },
+      limits,
       took: { ms: Date.now() - t0, limitsOnly: true },
     };
   }
@@ -1179,6 +1200,7 @@ export function collect(opts) {
       lines: claude.lines + codex.lines + agy.lines,
     },
   };
+  recordHistory(stateDir, doc.limits, now);
   writeSnapshot(stateDir, doc);
   return doc;
 }
