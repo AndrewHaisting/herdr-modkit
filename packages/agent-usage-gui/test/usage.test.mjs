@@ -36,6 +36,38 @@ import {
   formatModelName,
 } from "../mods/agent-usage-gui/reduce.js";
 
+describe("standard model pricing", () => {
+  it("prices input, cache reads, output and cache writes independently", () => {
+    for (const [model, ...rates] of [
+      ["gpt-6.3-astra", 8, 0.4, 40, 10],
+      ["gpt-6.1-terra-high", 1, 0.05, 5, 1.25],
+      ["gpt-6-sol", 2, 0.2, 10, 2.5],
+      ["claude-opus-5-5-20261201", 4, 0.2, 20, 5],
+      ["claude-sonnet-5-5", 2, 0.1, 10, 2.5],
+      ["claude-sonnet-5", 2, 0.2, 10, 2.5],
+      ["claude-haiku-4-5", 1, 0.1, 5, 1.25],
+      ["claude-mythos-5-2", 8, 0.2, 40, 10],
+      ["claude-mythos-5-1", 10, 0.25, 50, 12.5],
+      ["claude-fable-5-1", 10, 0.25, 50, 12.5],
+      ["gemini-4-neon-high", 3, 0.15, 15, 3.75],
+      ["gemini-4-hydrogen-low", 1.5, 0.075, 7.5, 1.875],
+      ["gemini-4-carbon", 4, 0.2, 20],
+      ["gemini-4-argon-preview-high", 4, 0.2, 20],
+    ]) {
+      const fields = ["in", "cr", "out", "cw"];
+      rates.forEach((rate, i) => {
+        assert.equal(estimateCost(model, { [fields[i]]: 1e6 }), rate, model + " " + fields[i]);
+      });
+    }
+  });
+
+  it("counts cached prompt tokens but excludes output from the Haiku 5.5 threshold", () => {
+    const model = "claude-haiku-5-5";
+    assert.equal(estimateCost(model, { in: 90000, cr: 10000, out: 1000 }), 0.0096);
+    assert.equal(estimateCost(model, { in: 90000, cr: 10000, cw: 1, out: 1000 }), 0.048000625);
+  });
+});
+
 function mkTempHome() {
   return fs.mkdtempSync(path.join(os.tmpdir(), "aug-test-"));
 }
