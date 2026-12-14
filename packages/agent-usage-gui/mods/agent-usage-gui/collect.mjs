@@ -41,7 +41,10 @@ const CODEX_TAIL_BYTES = 512 * 1024;
 // Estimated USD per 1M tokens: [input, cachedInput, output, cacheWrite | null]
 // Used for Codex, Antigravity, and Claude sessions without cost-state.
 const PRICES = {
-  // OpenAI / Codex
+  // Standard rates checked 2026-12-13. https://developers.openai.com/api/docs/pricing
+  "gpt-6.3-astra": [8.0, 0.4, 40.0, 10.0],
+  "gpt-6.1-terra": [1.0, 0.05, 5.0, 1.25],
+  "gpt-6-sol": [2.0, 0.2, 10.0, 2.5],
   "gpt-6.2-sol": [2.0, 0.1, 10.0, 2.5],
   "gpt-6.1-sol": [2.0, 0.1, 10.0, 2.5],
   "gpt-6.2-astra": [8.0, 0.4, 40.0, 10.0],
@@ -57,14 +60,22 @@ const PRICES = {
   "gpt-5.2-codex": [1.75, 0.175, 14.0, null],
   "gpt-5.2": [1.75, 0.175, 14.0, null],
   "gpt-5.1-codex-mini": [0.25, 0.025, 2.0, null],
-  // Claude fallback (when cost-state is absent)
+  // Claude fallback only. https://platform.claude.com/docs/en/about-claude/pricing
+  "claude-opus-5-5": [4.0, 0.2, 20.0, 5.0],
+  "claude-sonnet-5-5": [2.0, 0.1, 10.0, 2.5],
+  "claude-sonnet-5": [2.0, 0.2, 10.0, 2.5],
+  "claude-haiku-5-5": [0.1, 0.01, 0.5, 0.125],
+  "claude-mythos-5-2": [8.0, 0.2, 40.0, 10.0],
+  "claude-mythos-5-1": [10.0, 0.25, 50.0, 12.5],
+  "claude-fable-5-1": [10.0, 0.25, 50.0, 12.5],
   "claude-opus": [5.0, 0.5, 25.0, 6.25],
   "claude-sonnet": [3.0, 0.3, 15.0, 3.75],
   "claude-haiku": [1.0, 0.1, 5.0, 1.25],
-  // Gemini / Antigravity estimates
-  "gemini-4-neon": [2.5, 0.25, 15.0, null],
-  "gemini-4-carbon": [1.25, 0.125, 10.0, null],
-  "gemini-4-hydrogen": [0.3, 0.03, 2.5, null],
+  // Global rates after the November promotion. https://cloud.google.com/model-garden/pricing
+  "gemini-4-neon": [3.0, 0.15, 15.0, 3.75],
+  "gemini-4-carbon": [4.0, 0.2, 20.0, null],
+  "gemini-4-argon": [4.0, 0.2, 20.0, null],
+  "gemini-4-hydrogen": [1.5, 0.075, 7.5, 1.875],
   "gemini-3-pro": [2.0, 0.2, 12.0, null],
   "gemini-3-flash": [0.5, 0.05, 3.0, null],
   "gemini-2.5-pro": [1.25, 0.125, 10.0, null],
@@ -83,7 +94,9 @@ function lookupPrice(model) {
   if (/claude.*haiku/.test(low)) return PRICES["claude-haiku"];
   if (/neon/.test(low)) return PRICES["gemini-4-neon"];
   if (/carbon/.test(low)) return PRICES["gemini-4-carbon"];
-  if (/hydrogen|argon|flash/.test(low)) return PRICES["gemini-4-hydrogen"];
+  if (/argon/.test(low)) return PRICES["gemini-4-argon"];
+  if (/flash/.test(low)) return PRICES["gemini-2.5-flash"];
+  if (/hydrogen/.test(low)) return PRICES["gemini-4-hydrogen"];
   return null;
 }
 
@@ -91,7 +104,10 @@ export function estimateCost(model, tok) {
   const p = lookupPrice(model);
   if (!p) return null;
   const cwPrice = p[3] ?? p[0];
-  return ((tok.in || 0) * p[0] + (tok.cr || 0) * p[1] + (tok.out || 0) * p[2] + (tok.cw || 0) * cwPrice) / 1e6;
+  // Haiku 5.5 charges 5x for the entire request above 100k prompt tokens.
+  const prompt = (tok.in || 0) + (tok.cr || 0) + (tok.cw || 0);
+  const multiplier = p === PRICES["claude-haiku-5-5"] && prompt > 100_000 ? 5 : 1;
+  return multiplier * ((tok.in || 0) * p[0] + (tok.cr || 0) * p[1] + (tok.out || 0) * p[2] + (tok.cw || 0) * cwPrice) / 1e6;
 }
 
 const num = (x) => (typeof x === "number" && Number.isFinite(x) ? x : 0);
