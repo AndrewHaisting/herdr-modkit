@@ -1,0 +1,12 @@
+{
+  "place": "none",
+  "title": "Quota Lab",
+  "overlay": { "kind": "dialog", "width": 990, "height": 0.82 },
+  "palette": [{
+    "title": "Quota Lab · Estimate remaining tokens",
+    "command": "mod.open",
+    "args": { "name": "quota-lab" },
+    "group": "Usage",
+    "words": "usage quota estimator weekly token capacity compare opencode"
+  }]
+}

@@ -14,13 +14,28 @@ Track quotas, pace, tokens, projects, models, and activity across Claude Code, C
 | **ChatGPT** (Codex sessions) | `rate_limits` in `~/.codex/sessions/**/*.jsonl` | `~/.codex/{sessions,archived_sessions}/**/*.jsonl` |
 | **Antigravity (`agy`)** | `agy usage --json` (cached 2 min; refresh bypasses TTL) | `~/.gemini/antigravity-cli/brain/*/transcript.jsonl` + `conversation_summaries.db` |
 
+## Quota Lab
+
+Open **Quota Lab · Estimate remaining tokens** from the Herdr command palette. This prototype ships as a companion dialog in the same package. It adds no keybinding. The dialog refreshes every minute while open.
+
+**You can close Quota Lab while it learns.** The existing sidebar poll records quota changes once a minute while Herdr is active and visible. Full dashboard scans and Lab refreshes also record readings. Background learning adds no timer, transcript scan, or provider request to the sidebar. The sidebar pauses when the window is hidden or inactive.
+
+The collector keeps 28 days of changed quota readings. Quota Lab matches them to local usage in the same time interval and replays Codex rates from the session logs. It learns separately for each quota pool and window. It groups small changes until usage rises by at least two percentage points, skips intervals without local tokens, and never measures across a reset. A plan or window length change restarts learning.
+
+After three samples, the median tokens per percentage point from up to twelve recent samples gives the estimated capacity and remaining tokens. The displayed range uses the 25th and 75th percentiles of the observed rates. Test error measures how far earlier estimates missed subsequent samples, using the median absolute percentage error over up to twelve tests.
+
+These are estimates for a similar mix of models and cached tokens. A change in workload, usage on other devices, or missing logs can skew them. Raw token totals include cache traffic and are not directly comparable across providers. Output per percentage point helps compare generation at your recent mix.
+
+The activity table includes OpenCode usage by provider from the local `session_message` table in `~/.local/share/opencode/opencode.db` via read-only `sqlite3`. OpenCode contributes no quota samples because provider IDs alone cannot identify the billing account.
+
 ## State
 
 `collect.mjs` is the only writer of `~/.local/state/agent-usage-gui/`:
 
 - `agy-quota.json`: the cached Antigravity quota reading.
+- `quota-history.json` stores timestamp, pool, window, plan, percentage and reset metadata only. Both fast polls and full scans record changes. With `--no-state`, no history is written.
 - `snapshot.json`: the last full scan. The dashboard and sidebar read it on open, and only full runs write it.
-- `collect.lock`: held while a run refreshes `agy` or writes the snapshot.
+- `collect.lock`: held while a run refreshes `agy`, records history, or writes the snapshot. A history update skips a busy lock and retries on the next poll.
 
 Sidebars in several windows and the dashboard can poll at the same time. Only one of them calls `agy`; the others wait briefly and reuse its reading. If a run dies and leaves the lock behind, the next run takes it over once the owning process is gone or the lock is 30 seconds old.
 
