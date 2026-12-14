@@ -101,6 +101,8 @@ export default class QuotaLab extends View {
       body.child(v_flex().w_full().gap(5).rounded(8).bg(t.chrome).px(14).py(12)
         .child(text("What we collect", t.accent, 12).font_semibold())
         .child(note("Quota Lab keeps 28 days of quota percentages, timestamps, reset times and plan details on this device. It matches changes to input, output and cache counts in local logs. Quota history contains no messages or code.", t))
+        .child(text("What we are trying to learn", t.accent, 12).font_semibold().mt(4))
+        .child(note("How many output tokens do you get per 1% of quota across providers? How accurately can we predict how many tokens you have left before you hit your 5-hour or weekly limit?", t))
         .child(text("What we know so far", t.accent, 12).font_semibold().mt(4))
         .child(text(findings(doc.windows), t.foreground).w_full()));
       body.child(title("Estimated tokens at your recent usage mix", t).mt(6))
