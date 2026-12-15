@@ -1,0 +1,3 @@
+- [x] Include live helpers and deduplicate pane agents.
+- [x] Render clickable workspace groups with context and Git details.
+- [x] Cover nested, idle, finished and duplicate terminals in tests.
