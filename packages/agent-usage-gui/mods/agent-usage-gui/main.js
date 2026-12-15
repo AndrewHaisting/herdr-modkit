@@ -1,4 +1,4 @@
-// main.js: Agent Usage GUI for Herdr — Claude Code, Codex, and Antigravity (agy).
+// main.js: Agent Usage GUI for Herdr — Claude Code, Codex, Antigravity, and OpenCode.
 // Serves both the compact sidebar widget (props: { role: "side" }) and the full usage dialog.
 
 import { View, div, svg } from "gpui-kit";
@@ -552,7 +552,7 @@ export default class AgentUsageGui extends View {
         if (b.total > 0) {
           const totalH = Math.max(3, Math.round((b.total / maxBar) * (CHART_H - 6)));
           const stack = v_flex().w_full().h(totalH).rounded_t(2).overflow_hidden();
-          // Render top-to-bottom: antigravity, codex, claude
+          // Render the first agent at the bottom
           for (let i = AGENTS.length - 1; i >= 0; i--) {
             const v = b.byAgent[i];
             if (v <= 0) continue;

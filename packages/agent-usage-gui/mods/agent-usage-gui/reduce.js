@@ -1,13 +1,14 @@
 // reduce.js: pure aggregation of collector output into ranges, charts, projects, models,
-// sessions, and heatmap data for Claude, Codex, and Antigravity.
+// sessions, and heatmap data for Claude, Codex, Antigravity, and OpenCode.
 
 import { DAY_MS, HOUR_MS } from "./pace.js";
 
-export const AGENTS = ["claude", "codex", "antigravity"];
+export const AGENTS = ["claude", "codex", "antigravity", "opencode"];
 
 export const AGENT_META = {
   claude: { id: "claude", label: "Claude", short: "Claude", color: "#e3814f", icon: "mods/agent-usage-gui/claude.svg" },
   codex: { id: "codex", label: "ChatGPT", short: "ChatGPT", color: "#22a99a", icon: "mods/agent-usage-gui/codex.svg" },
+  opencode: { id: "opencode", label: "OpenCode", short: "OpenCode", color: "#b895ff", icon: "mods/agent-usage-gui/opencode.svg" },
   antigravity: { id: "antigravity", label: "Antigravity", short: "AGY", color: "#5b8def", icon: "mods/agent-usage-gui/agy.svg" },
 };
 
@@ -225,7 +226,7 @@ export function buildRangeView(data, rangeId = "week", { agent = null, project =
     for (let i = 0; i < 4; i++) tok[i] += r.tok[i];
   }
 
-  // Time-series bars stacked by agent [claude, codex, antigravity]
+  // Time-series bars stacked in AGENTS order
   let bars = [];
   let unit = "day";
   let slotFn;
@@ -235,7 +236,7 @@ export function buildRangeView(data, rangeId = "week", { agent = null, project =
     h0.setMinutes(0, 0, 0);
     const first = h0.getTime();
     for (let i = 0; i < 24; i++) {
-      bars.push({ at: first + i * HOUR_MS, byAgent: [0, 0, 0], total: 0, cost: 0, n: 0 });
+      bars.push({ at: first + i * HOUR_MS, byAgent: AGENTS.map(() => 0), total: 0, cost: 0, n: 0 });
     }
     slotFn = (r) => {
       const i = Math.floor((r.t - first) / HOUR_MS);
@@ -249,7 +250,7 @@ export function buildRangeView(data, rangeId = "week", { agent = null, project =
     let cur = weekly ? mondayOf(from) : from;
     while (cur <= today) {
       slotOf.set(cur, bars.length);
-      bars.push({ at: cur, byAgent: [0, 0, 0], total: 0, cost: 0, n: 0 });
+      bars.push({ at: cur, byAgent: AGENTS.map(() => 0), total: 0, cost: 0, n: 0 });
       cur = shiftDay(cur, weekly ? 7 : 1);
     }
     slotFn = (r) => slotOf.get(weekly ? mondayOf(r.day) : r.day) ?? -1;
@@ -275,7 +276,7 @@ export function buildRangeView(data, rangeId = "week", { agent = null, project =
     let p = projMap.get(r.p);
     if (!p) {
       const meta = data.projects[r.p] || { key: r.p, name: baseName(r.p), sub: "", path: null };
-      p = { ...meta, T: 0, cost: 0, est: false, n: 0, byAgent: [0, 0, 0] };
+      p = { ...meta, T: 0, cost: 0, est: false, n: 0, byAgent: AGENTS.map(() => 0) };
       projMap.set(r.p, p);
     }
     p.T += r.T;
