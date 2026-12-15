@@ -2,10 +2,10 @@
 // Serves both the compact sidebar widget (props: { role: "side" }) and the full usage dialog.
 
 import { View, div, svg } from "gpui-kit";
-import { v_flex, h_flex, ScrollHandle } from "gpui-base";
+import { v_flex, h_flex, HoverCard, ScrollHandle } from "gpui-base";
 import {
   exec, readTextFile, home, appHome, checking,
-  spaces, panes, agents, theme, settings, run, props, nextCommand,
+  spaces, panes, agents, terminals, theme, settings, run, props, nextCommand,
   closeOverlay, window as app,
 } from "herdr";
 import {
@@ -15,6 +15,8 @@ import {
   AGENTS, AGENT_META, RANGES, MONTHS,
   prepareDoc, buildRangeView, buildHeatmap,
 } from "./reduce.js";
+import WorkingRows from "./working-rows.js";
+import { workingRoster } from "./working.js";
 import Glance, { agentIcon, publishLimits } from "./glance.js";
 
 import { quotaCards } from "./quota-cards.js";
@@ -56,6 +58,7 @@ export default class AgentUsageGui extends View {
     }
 
     this.overlay = props()?.overlay ?? null;
+    this.workingRows = new WorkingRows(this.overlay, cx);
     this.handle = cx.focus_handle();
     this.handle.focus();
     this.scroll = ScrollHandle.new();
@@ -261,8 +264,26 @@ export default class AgentUsageGui extends View {
 
   // ------------------------------------------------------------------ Header
 
+  workingCard(t, { rows, helpers, total }) {
+    const card = v_flex().id("working-list")
+      .on_hover((over, cx) => this.workingRows.hover("list", over, cx)).w(400).max_h(450).overflow_y_scroll()
+      .bg(t.chrome ?? t.popover).text_color(t.foreground).border_1().border_color(t.border)
+      .rounded(10).shadow_lg().px(5).py(8)
+      .child(div().px(8).py(5).flex_none().text_size(11.5).font_semibold().text_color(t.muted)
+        .child(`${total - helpers} agent${total - helpers === 1 ? "" : "s"}  ·  ${helpers} subagent${helpers === 1 ? "" : "s"}`))
+      .children(this.workingRows.render(rows, t));
+    const badge = h_flex().id("working-badge")
+      .on_hover((over, cx) => this.workingRows.hover("badge", over, cx)).gap(6).items_center().px(8).py(2).rounded(10)
+      .bg(fade(t.working, 0.14)).hover(d => d.bg(fade(t.working, 0.24)))
+      .text_size(11.5).text_color(t.muted)
+      .child(div().size(6).rounded(3).bg(t.working).loop("opacity", { from: 0.3, to: 1, period: 1600 }))
+      .child(`${total} working`);
+    return HoverCard.new("working").anchor("top_left").open_delay(180).close_delay(250)
+      .trigger(badge).content(card);
+  }
+
   renderHeader(t) {
-    const working = agents().filter((a) => a.status === "working").length;
+    const roster = workingRoster(agents(), terminals());
     const updated = this.data ? `updated ${fmtAgo(this.data.now, Date.now())}` : this.busy ? "reading transcripts…" : "";
 
     return h_flex()
@@ -274,27 +295,7 @@ export default class AgentUsageGui extends View {
       .border_b_1()
       .border_color(t.border)
       .child(div().text_size(15).font_semibold().child("Agent Usage"))
-      .when(working > 0, (d) =>
-        d.child(
-          h_flex()
-            .gap(6)
-            .items_center()
-            .px(8)
-            .py(2)
-            .rounded(10)
-            .bg(fade(t.working, 0.14))
-            .text_size(11.5)
-            .text_color(t.muted)
-            .child(
-              div()
-                .size(6)
-                .rounded(3)
-                .bg(t.working)
-                .loop("opacity", { from: 0.3, to: 1, period: 1600 }),
-            )
-            .child(`${working} working`),
-        ),
-      )
+      .when(roster.total > 0, d => d.child(this.workingCard(t, roster)))
       .child(div().flex_1())
       .child(div().text_size(11.5).text_color(t.muted).child(updated))
       .child(
