@@ -8,13 +8,13 @@
   },
   "palette": [
     {
-      "title": "Agent Usage (Claude, ChatGPT, Antigravity)",
+      "title": "Agent Usage (Claude, ChatGPT, Antigravity, OpenCode)",
       "command": "mod.open",
       "args": {
         "name": "agent-usage-gui"
       },
       "group": "Usage",
-      "words": "limits tokens cost pace quota claude codex antigravity agy gemini"
+      "words": "limits tokens cost pace quota claude codex antigravity agy gemini opencode"
     }
   ]
 }

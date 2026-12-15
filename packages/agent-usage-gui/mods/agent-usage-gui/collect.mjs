@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// collect.mjs: local token usage & quota collector for Claude Code, Codex, and Antigravity (agy).
+// collect.mjs: local token usage & quota collector for Claude Code, Codex, Antigravity, and OpenCode.
 //
 // Usage:
 //   node collect.mjs [flags]
@@ -935,6 +935,54 @@ export function scanCodex(home, history = null) {
   return { sessions, limits: latestLimits, files: files.length, lines: lineCount };
 }
 
+// ------------------------------------------------------------------ Transcripts: OpenCode v2
+
+export function scanOpenCode(home) {
+  const db = path.join(home, ".local/share/opencode/opencode.db");
+  const empty = { sessions: [], files: 0, lines: 0 };
+  if (!fs.existsSync(db)) return empty;
+
+  // Only project usage metadata. Session counters lack model and time attribution.
+  const query = `SELECT s.id, s.directory, s.title, s.parent_id, m.time_created,
+    json_extract(m.data, '$.model.id') AS model,
+    json_extract(m.data, '$.cost') AS cost,
+    json_extract(m.data, '$.tokens') AS tokens
+    FROM session_message m JOIN session_v2 s ON s.id = m.session_id
+    WHERE m.type = 'assistant' AND json_valid(m.data)
+      AND json_type(m.data, '$.tokens') = 'object'`;
+  const result = spawnSync("sqlite3", ["-readonly", "-json", db, query], {
+    encoding: "utf8", timeout: 10000, maxBuffer: 64 * 1024 * 1024,
+  });
+  if (result.status !== 0 || !result.stdout) return empty;
+  let rows;
+  try { rows = JSON.parse(result.stdout); } catch { return empty; }
+
+  const sessions = new Map();
+  for (const row of rows) {
+    // SQLite versions differ in whether nested JSON is returned as text.
+    const tokens = typeof row.tokens === "string" ? JSON.parse(row.tokens) : row.tokens;
+    const tok = {
+      in: num(tokens.input),
+      out: num(tokens.output) + num(tokens.reasoning),
+      cr: num(tokens.cache?.read),
+      cw: num(tokens.cache?.write),
+    };
+    if (!tokSum(tok) || !Number.isFinite(row.time_created)) continue;
+    if (!sessions.has(row.id)) {
+      sessions.set(row.id, {
+        agent: "opencode", id: row.id, rawCwd: row.directory || "/", title: row.title, events: [],
+      });
+    }
+    const model = typeof row.model === "string" && row.model ? row.model : "unknown";
+    const reported = Number.isFinite(row.cost);
+    const cost = reported ? row.cost : estimateCost(model, tok);
+    sessions.get(row.id).events.push({
+      ts: row.time_created, model, sub: Boolean(row.parent_id), ...tok, cost, est: !reported && cost !== null,
+    });
+  }
+  return { sessions: [...sessions.values()], files: 1, lines: rows.length };
+}
+
 // ------------------------------------------------------------------ Transcripts: Antigravity
 
 function readAgyMetadata(appDir) {
@@ -1082,7 +1130,8 @@ export function collect(opts) {
   const claude = scanClaude(home);
   const codex = scanCodex(home);
   const agy = scanAntigravity(home);
-  const allSessions = [...claude.sessions, ...codex.sessions, ...agy.sessions];
+  const scans = [claude, codex, agy, scanOpenCode(home)];
+  const allSessions = scans.flatMap((scan) => scan.sessions);
 
   const wt = herdrWorktreesDir(home);
   const mapProject = createProjectMapper(
@@ -1196,8 +1245,8 @@ export function collect(opts) {
     sessionCount: sessionList.length,
     took: {
       ms: Date.now() - t0,
-      files: claude.files + codex.files + agy.files,
-      lines: claude.lines + codex.lines + agy.lines,
+      files: scans.reduce((sum, scan) => sum + scan.files, 0),
+      lines: scans.reduce((sum, scan) => sum + scan.lines, 0),
     },
   };
   recordHistory(stateDir, doc.limits, now);

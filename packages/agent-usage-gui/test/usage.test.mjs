@@ -775,3 +775,49 @@ describe("collect.mjs state lock and snapshot", () => {
     }
   });
 });
+
+describe("OpenCode v2 usage", () => {
+  it("counts assistant usage by session and model without assigning subscription quotas", (t) => {
+    const home = mkTempHome();
+    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    const now = Date.now();
+    const db = path.join(home, ".local/share/opencode/opencode.db");
+    fs.mkdirSync(path.dirname(db), { recursive: true });
+    const data = JSON.stringify({
+      model: { id: "gpt-6.3-astra", providerID: "openai" },
+      tokens: { input: 20, output: 10, reasoning: 2, cache: { read: 40, write: 5 } },
+      cost: 0,
+    });
+    const result = spawnSync("sqlite3", [db, `
+      CREATE TABLE session_v2(id, directory, title, parent_id);
+      CREATE TABLE session_message(session_id, type, time_created, data);
+      INSERT INTO session_v2 VALUES ('s', '/projects/app', 'Review', 'parent');
+      INSERT INTO session_message VALUES
+        ('s', 'assistant', ${now}, '${data}'),
+        ('s', 'assistant', ${now}, '{"model":{"id":"other"},"tokens":{"output":3},"cost":0.25}'),
+        ('s', 'user', ${now}, '${data}'),
+        ('s', 'assistant', ${now}, '{}'),
+        ('s', 'assistant', ${now}, 'invalid');
+    `], { encoding: "utf8" });
+    assert.equal(result.status, 0, result.stderr);
+    const doc = collect({ home, noAgy: true, now });
+    assert.equal(doc.sessionCount, 1);
+    assert.equal(doc.sessions[0].title, "Review");
+    assert.equal(doc.sessions[0].sub, 1);
+    assert.equal(doc.sessions[0].cost, 0.25);
+    assert.equal(doc.limits.opencode, undefined);
+    const view = buildRangeView(prepareDoc(doc), "day", { agent: "opencode" });
+    assert.deepEqual(view.tok, [20, 15, 5, 40]);
+    assert.equal(view.modelsByAgent[0].models.length, 2);
+    assert.equal(view.sessions[0].tok, 80);
+    assert.equal(view.projects[0].byAgent[3], 80);
+    assert.equal(view.bars.reduce((sum, bar) => sum + bar.byAgent[3], 0), 80);
+  });
+
+  it("tolerates an unreadable database", (t) => {
+    const home = mkTempHome();
+    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    writeFile(path.join(home, ".local/share/opencode/opencode.db"), "invalid");
+    assert.equal(collect({ home, noAgy: true, now: Date.now() }).sessionCount, 0);
+  });
+});
