@@ -16,6 +16,11 @@ echo '{"other":{}}' > "$AGY_CONFIG_DIR/hooks.json"
 echo custom > "$layout"
 if ./herdr-modkit install daily-driver 2>/dev/null; then exit 1; fi
 [ "$(cat "$layout")" = custom ] && [ ! -e "$app/mods" ] || exit 1
+mv "$layout" "$tmp/custom.json"
+ln -s "$tmp/custom.json" "$layout"
+if ./herdr-modkit install daily-driver 2>/dev/null; then exit 1; fi
+[ "$(readlink "$layout")" = "$tmp/custom.json" ]
+[ ! -e "$app/mods" ]
 rm "$layout"
 echo '{"daily-driver-worktree-cwd":{"custom":true}}' > "$AGY_CONFIG_DIR/hooks.json"
 if ./herdr-modkit install daily-driver 2>/dev/null; then exit 1; fi

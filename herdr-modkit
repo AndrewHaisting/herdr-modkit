@@ -257,9 +257,13 @@ install_one() (
       jq -e 'type == "object"' "$APP/keys.json" >/dev/null || die "invalid keys.json"
     fi
     # Detect conflicts before installing dependencies or replacing links.
-    for src in "$dir"/mods/* "$dir"/layouts/*.json; do
+    for src in "$dir"/mods/*/ "$dir"/layouts/*.json; do
+      src=${src%/}
       [ -e "$src" ] || continue
       dest="$APP/${src#"$dir"/}"
+      if [ -L "$dest" ] && [ "${src##*.}" = json ] && [ "$(readlink "$dest")" != "$src" ]; then
+        die "$dest links to another layout; move it aside first"
+      fi
       if [ -e "$dest" ] && [ ! -L "$dest" ]; then
         die "$dest already exists and isn't a link; move it aside first"
       fi
@@ -268,7 +272,8 @@ install_one() (
       while IFS= read -r dep || [ -n "$dep" ]; do
         [ -n "$dep" ] || continue
         depdir=$(pkg_dir "$dep")
-        for required in "$depdir"/mods/* "$depdir"/layouts/*.json; do
+        for required in "$depdir"/mods/*/ "$depdir"/layouts/*.json; do
+          required=${required%/}
           [ -e "$required" ] || continue
           if [ ! -e "$APP/${required#"$depdir"/}" ]; then
             install_one "$dep" </dev/null
@@ -277,7 +282,8 @@ install_one() (
         done
       done < "$dir/dependencies.txt"
     fi
-    for src in "$dir"/mods/* "$dir"/layouts/*.json; do
+    for src in "$dir"/mods/*/ "$dir"/layouts/*.json; do
+      src=${src%/}
       [ -e "$src" ] || continue
       dest="$APP/${src#"$dir"/}"
       mkdir -p "$(dirname "$dest")"
@@ -317,7 +323,8 @@ remove_pkg() {
       continue
     fi
     dir=$(pkg_dir "$name")
-    for src in "$dir"/layouts/*.json "$dir"/mods/*; do
+    for src in "$dir"/layouts/*.json "$dir"/mods/*/; do
+      src=${src%/}
       [ -e "$src" ] || continue
       dest="$APP/${src#"$dir"/}"
       marker="$STATE/$name/${src##*/}"

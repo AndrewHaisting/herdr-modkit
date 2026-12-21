@@ -249,11 +249,23 @@ check "remove preserves symlinks for settings.json and hooks.json" \
    && jq -e ". == {}" "$T/real-agy-hooks.json" >/dev/null'
 
 echo '{"hooks":{"Stop":[{"hooks":[{"command":"/old/packages/tab-namer/run"},{"command":"keep"}]}]}}' > "$CODEX_HOME/hooks.json"
+cp "$CODEX_HOME/hooks.json" "$CLAUDE_CONFIG_DIR/settings.json"
 echo '{"tab-namer":{"Stop":[{"command":"/old/packages/tab-namer/run"}]},"other":{}}' > "$AGY_CONFIG_DIR/hooks.json"
 "$ROOT/herdr-modkit" remove tab-namer >/dev/null
 check "retired tab updater can be unregistered after pulling" \
   'jq -e ".hooks.Stop[0].hooks == [{command:\"keep\"}]" "$CODEX_HOME/hooks.json" >/dev/null'
 jq -e '. == {"other":{}}' "$AGY_CONFIG_DIR/hooks.json" >/dev/null
+cmp "$CLAUDE_CONFIG_DIR/settings.json" "$CODEX_HOME/hooks.json"
+"$ROOT/herdr-modkit" remove tab-namer >/dev/null
+if "$ROOT/herdr-modkit" install tab-namer >/dev/null 2>&1; then exit 1; fi
+
+mkdir -p "$HERDR_APP_HOME/.cellar"
+echo '{"global":{"cmd-shift-u":"previous"}}' > "$HERDR_APP_HOME/.cellar/agent-usage-gui.keys.json"
+echo '{"global":{"cmd-shift-u":"mod.open:agent-usage-gui"}}' > "$HERDR_APP_HOME/keys.json"
+"$ROOT/herdr-modkit" install agent-usage-gui >/dev/null
+[ -f "$HERDR_APP_HOME/.herdr-modkit/agent-usage-gui.keys.json" ]
+"$ROOT/herdr-modkit" remove agent-usage-gui >/dev/null
+jq -e '.global["cmd-shift-u"] == "previous"' "$HERDR_APP_HOME/keys.json" >/dev/null
 
 echo
 if [ "$fails" = 0 ]; then
