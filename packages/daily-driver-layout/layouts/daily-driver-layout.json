@@ -44,13 +44,13 @@
           "id": "sidebar-footer",
           "type": "block",
           "content": {
-            "mod": "daily-driver-chrome",
+            "mod": "sheet-side",
             "props": {
-              "footer": true
+              "part": "foot"
             }
           },
           "size": {
-            "px": 69
+            "px": 32
           }
         }
       ],

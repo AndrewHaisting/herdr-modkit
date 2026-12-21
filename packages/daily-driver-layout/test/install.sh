@@ -59,8 +59,13 @@ done
 ./herdr-modkit list | grep -E '^daily-driver-layout +linked '
 [ -L "$layout" ]
 jq -e '.title == "Daily Driver Layout"' "$layout" >/dev/null
+jq -e '
+  .children[] | select(.id == "sidebar") | .children[-1] |
+  .id == "sidebar-footer" and .size.px == 32 and
+  .content.mod == "sheet-side" and .content.props.part == "foot"
+' "$layout" >/dev/null
 for mod in $(jq -r '.. | objects | .mod // empty' "$layout"); do
-  case "$mod" in pane|workspace-status) continue ;; esac
+  case "$mod" in pane|sheet-side|workspace-status) continue ;; esac
   [ -f "$app/mods/$mod/main.js" ]
 done
 for mod in daily-driver-new-space daily-driver-root-shell; do
