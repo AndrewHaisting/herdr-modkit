@@ -1,0 +1,8 @@
+{
+  "place": "none",
+  "title": "Terminal at space root",
+  "overlay": { "kind": "dialog", "width": 220, "height": 56 },
+  "palette": [
+    { "title": "New terminal tab at space root", "command": "mod.open", "args": { "name": "daily-driver-root-shell" }, "words": "shell terminal tab root" }
+  ]
+}

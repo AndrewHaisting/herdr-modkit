@@ -1,0 +1,6 @@
+{
+  "global": {
+    "cmd-n": "mod.open:daily-driver-new-space",
+    "cmd-t": "mod.open:daily-driver-root-shell"
+  }
+}

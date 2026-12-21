@@ -1,8 +1,0 @@
-{
-  "UserPromptSubmit": [
-    { "hooks": [{ "type": "command", "command": "\"{pkg}/hooks/tab-namer.sh\" --codex", "timeout": 10 }] }
-  ],
-  "Stop": [
-    { "hooks": [{ "type": "command", "command": "\"{pkg}/hooks/tab-namer.sh\" --codex", "timeout": 10 }] }
-  ]
-}

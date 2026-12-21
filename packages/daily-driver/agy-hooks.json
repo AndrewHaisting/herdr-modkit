@@ -1,0 +1,23 @@
+{
+  "daily-driver-worktree-cwd": {
+    "SessionStart": [
+      {
+        "type": "command",
+        "command": "\"{pkg}/mods/daily-driver-sidebar/herdr-worktree-cwd.sh\"",
+        "timeout": 5
+      }
+    ],
+    "PostToolUse": [
+      {
+        "matcher": "edit_file|write_file|run_command",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "\"{pkg}/mods/daily-driver-sidebar/herdr-worktree-cwd.sh\"",
+            "timeout": 5
+          }
+        ]
+      }
+    ]
+  }
+}
