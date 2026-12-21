@@ -68,7 +68,7 @@ Every distributed package under `packages/<name>/` SHALL have a corresponding ro
 ### Requirement: Layout installation and dependencies
 The installer SHALL link each package layout into `$HERDR_APP_HOME/layouts/` or copy it with `--copy`. It SHALL refuse to replace regular files. For a layout package the list status SHALL reflect the layout file. The installer SHALL install missing mod packages named in `dependencies.txt` before the layout and leave those packages installed on layout removal.
 
-#### Scenario: Daily Driver on a clean machine
-- **WHEN** the user installs `daily-driver` with no usage panel installed
-- **THEN** the usage panel, Daily Driver mods and layout are linked
-- **AND** removing Daily Driver leaves the usage panel available
+#### Scenario: Daily Driver Layout on a clean machine
+- **WHEN** the user installs `daily-driver-layout` with no usage panel installed
+- **THEN** the usage panel, Daily Driver Layout mods and layout are linked
+- **AND** removing Daily Driver Layout leaves the usage panel available

@@ -5,7 +5,7 @@ tmp=$(mktemp -d)
 trap 'rm -rf "$tmp"' EXIT
 export HERDR_APP_HOME="$tmp/app home" AGY_CONFIG_DIR="$tmp/agy" CLAUDE_CONFIG_DIR="$tmp/claude" CODEX_HOME="$tmp/codex"
 app=$HERDR_APP_HOME
-layout="$app/layouts/daily-driver.json"
+layout="$app/layouts/daily-driver-layout.json"
 mkdir -p "$app/layouts" "$AGY_CONFIG_DIR" "$tmp/bin"
 printf '#!/bin/sh\nexit 0\n' > "$tmp/bin/herdr-app"
 chmod +x "$tmp/bin/herdr-app"
@@ -14,24 +14,49 @@ echo '{"global":{"cmd-t":"tab.new"}}' > "$app/keys.json"
 echo '{"other":{}}' > "$AGY_CONFIG_DIR/hooks.json"
 
 echo custom > "$layout"
-if ./herdr-modkit install daily-driver 2>/dev/null; then exit 1; fi
+if ./herdr-modkit install daily-driver-layout 2>/dev/null; then exit 1; fi
 [ "$(cat "$layout")" = custom ] && [ ! -e "$app/mods" ] || exit 1
 mv "$layout" "$tmp/custom.json"
 ln -s "$tmp/custom.json" "$layout"
-if ./herdr-modkit install daily-driver 2>/dev/null; then exit 1; fi
+if ./herdr-modkit install daily-driver-layout 2>/dev/null; then exit 1; fi
 [ "$(readlink "$layout")" = "$tmp/custom.json" ]
 [ ! -e "$app/mods" ]
 rm "$layout"
 echo '{"daily-driver-worktree-cwd":{"custom":true}}' > "$AGY_CONFIG_DIR/hooks.json"
-if ./herdr-modkit install daily-driver 2>/dev/null; then exit 1; fi
+if ./herdr-modkit install daily-driver-layout 2>/dev/null; then exit 1; fi
 jq -e '."daily-driver-worktree-cwd".custom' "$AGY_CONFIG_DIR/hooks.json" >/dev/null
 [ ! -e "$app/mods" ]
 echo '{"other":{}}' > "$AGY_CONFIG_DIR/hooks.json"
-./herdr-modkit install daily-driver >/dev/null
-./herdr-modkit install daily-driver >/dev/null
-./herdr-modkit list | grep -E '^daily-driver +linked '
+# Recreate the former package in a temporary checkout and simulate a pull.
+old="$tmp/repo/packages/daily-driver"
+mkdir -p "$old/layouts"
+cp herdr-modkit "$tmp/repo/"
+cp -R packages/daily-driver-layout/mods "$old/"
+cp packages/daily-driver-layout/*.json "$old/"
+cp packages/daily-driver-layout/layouts/daily-driver-layout.json "$old/layouts/daily-driver.json"
+ln -s "$PWD/packages/daily-driver-layout" "${old}-layout"
+for mode in linked copied; do
+  if [ "$mode" = linked ]; then
+    "$tmp/repo/herdr-modkit" install daily-driver >/dev/null
+  else
+    "$tmp/repo/herdr-modkit" install --copy daily-driver >/dev/null
+  fi
+  mv "$old" "$tmp/previous"
+  "$tmp/repo/herdr-modkit" remove daily-driver >/dev/null
+  [ ! -L "$app/layouts/daily-driver.json" ]
+  [ ! -e "$app/layouts/daily-driver.json" ]
+  [ ! -L "$app/mods/daily-driver-sidebar" ]
+  [ ! -e "$app/mods/daily-driver-sidebar" ]
+  jq -e '.global == {"cmd-t":"tab.new"}' "$app/keys.json" >/dev/null
+  jq -e '. == {"other":{}}' "$AGY_CONFIG_DIR/hooks.json" >/dev/null
+  mv "$tmp/previous" "$old"
+done
+
+./herdr-modkit install daily-driver-layout >/dev/null
+./herdr-modkit install daily-driver-layout >/dev/null
+./herdr-modkit list | grep -E '^daily-driver-layout +linked '
 [ -L "$layout" ]
-jq -e '.title == "Daily Driver"' "$layout" >/dev/null
+jq -e '.title == "Daily Driver Layout"' "$layout" >/dev/null
 for mod in $(jq -r '.. | objects | .mod // empty' "$layout"); do
   case "$mod" in pane|workspace-status) continue ;; esac
   [ -f "$app/mods/$mod/main.js" ]
@@ -42,21 +67,21 @@ done
 [ ! -e "$app/mods/quota-lab" ]
 jq -e '.global["cmd-t"] == "mod.open:daily-driver-root-shell" and .global["cmd-n"] == "mod.open:daily-driver-new-space"' "$app/keys.json" >/dev/null
 hook=$(jq -r '."daily-driver-worktree-cwd".SessionStart[0].command' "$AGY_CONFIG_DIR/hooks.json")
-[ "$hook" = "\"$PWD/packages/daily-driver/mods/daily-driver-sidebar/herdr-worktree-cwd.sh\"" ]
+[ "$hook" = "\"$PWD/packages/daily-driver-layout/mods/daily-driver-sidebar/herdr-worktree-cwd.sh\"" ]
 [ -x "$app/mods/daily-driver-sidebar/herdr-worktree-cwd.sh" ]
-./herdr-modkit remove daily-driver >/dev/null
+./herdr-modkit remove daily-driver-layout >/dev/null
 [ ! -L "$layout" ]
 [ -L "$app/mods/agent-usage-gui" ]
 jq -e '.global["cmd-t"] == "tab.new" and (.global | has("cmd-n") | not)' "$app/keys.json" >/dev/null
 jq -e '. == {"other":{}}' "$AGY_CONFIG_DIR/hooks.json" >/dev/null
 ./herdr-modkit remove agent-usage-gui >/dev/null
-./herdr-modkit install --copy daily-driver >/dev/null
+./herdr-modkit install --copy daily-driver-layout >/dev/null
 [ -f "$layout" ]
 [ ! -L "$layout" ]
 [ ! -L "$app/mods/daily-driver-sidebar" ]
-./herdr-modkit remove daily-driver >/dev/null
+./herdr-modkit remove daily-driver-layout >/dev/null
 [ ! -e "$layout" ]
 [ ! -e "$app/mods/daily-driver-sidebar" ]
-./herdr-modkit install daily-driver >/dev/null
+./herdr-modkit install daily-driver-layout >/dev/null
 [ ! -L "$app/mods/agent-usage-gui" ]
-echo 'Daily Driver install tests passed'
+echo 'Daily Driver Layout install tests passed'

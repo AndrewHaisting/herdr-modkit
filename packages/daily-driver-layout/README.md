@@ -1,4 +1,4 @@
-# Daily Driver
+# Daily Driver Layout
 
 A Herdr layout for managing agents, Git worktrees and terminals by project.
 
@@ -23,8 +23,8 @@ A Herdr layout for managing agents, Git worktrees and terminals by project.
 On macOS, open Herdr once and make sure Git, jq and Node.js 18+ are available. From the repository root, run
 
 ```sh
-./herdr-modkit install daily-driver
-herdr-app do layout.switch --name daily-driver
+./herdr-modkit install daily-driver-layout
+herdr-app do layout.switch --name daily-driver-layout
 ```
 
 The installer adds Agent Usage if needed and registers the Antigravity hook. It binds **Cmd+N** to create a space and **Cmd+T** to open a shell at the project root. Both shortcuts apply across layouts.

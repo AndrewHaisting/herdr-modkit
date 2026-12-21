@@ -46,7 +46,7 @@ check "list prints PACKAGE STATUS WHAT header" \
   'printf "%s\n" "$out_list" | head -n 1 | grep -Eq "^PACKAGE +STATUS +WHAT$"'
 check "list shows uninstalled packages with - status" \
   'printf "%s\n" "$out_list" | grep -Eq "^agent-usage-gui +- +" \
-   && printf "%s\n" "$out_list" | grep -Eq "^daily-driver +- +"'
+   && printf "%s\n" "$out_list" | grep -Eq "^daily-driver-layout +- +"'
 check "list strips Markdown links from blurbs" \
   '! printf "%s\n" "$out_list" | grep -Eq "\[[^]]+\]\([^)]+\)"'
 
@@ -104,7 +104,7 @@ mkdir -p "$fixture/packages/plain/mods/plain"
 cp "$ROOT/herdr-modkit" "$fixture/herdr-modkit"
 echo '{}' > "$fixture/packages/plain/mods/plain/mod.json"
 printf '# Plain\n\nTest mod.\n' > "$fixture/packages/plain/README.md"
-for package in daily-driver agent-usage-gui; do
+for package in daily-driver-layout agent-usage-gui; do
   ln -s "$ROOT/packages/$package" "$fixture/packages/$package"
 done
 
@@ -165,12 +165,12 @@ check "remove skips symlink pointing outside checkout with warning" \
 rm -f "$dest"
 
 # Multiple packages in one command
-"$fixture/herdr-modkit" install plain daily-driver >/dev/null
+"$fixture/herdr-modkit" install plain daily-driver-layout >/dev/null
 check "install accepts multiple packages in one command" \
-  '[ -L "$dest" ] && "$fixture/herdr-modkit" list | grep -Eq "^daily-driver +linked +"'
-"$fixture/herdr-modkit" remove plain daily-driver >/dev/null
+  '[ -L "$dest" ] && "$fixture/herdr-modkit" list | grep -Eq "^daily-driver-layout +linked +"'
+"$fixture/herdr-modkit" remove plain daily-driver-layout >/dev/null
 check "remove accepts multiple packages in one command" \
-  '[ ! -L "$dest" ] && "$fixture/herdr-modkit" list | grep -Eq "^daily-driver +- +"'
+  '[ ! -L "$dest" ] && "$fixture/herdr-modkit" list | grep -Eq "^daily-driver-layout +- +"'
 
 # --- 3. herdr-modkit-keys & herdr-modkit-hooks extras -----------------------------------
 
