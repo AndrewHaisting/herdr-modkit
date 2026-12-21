@@ -33,29 +33,6 @@ Open Herdr once before installing. Daily Driver needs jq and Node.js 18+ on Herd
 
 Each package keeps the usual `mods/<id>/` layout, so [herdr-pkg](https://github.com/manastalukdar/herdr-pkg) can install them too.
 
-## Mods I use
-
-These aren't mine, but they're on my machine and I'd recommend them.
-
-- **[Agent Usage](https://github.com/stefanoginella/herdr-powertools/tree/main/packages/agent-usage)** by stefanoginella shows whether your Claude Code and Codex limits will last the week, and where the usage went. It's part of [herdr-powertools](https://github.com/stefanoginella/herdr-powertools), which is worth a browse too.
-
-## Adding a mod
-
-Give it a folder under `packages/`, and start the README with a one-line blurb, since that's what `./herdr-modkit` shows:
-
-```
-packages/<name>/
-  README.md        # first line under the title = the blurb
-  layouts/<name>.json  # optional window layout
-  dependencies.txt     # optional mod packages, one per line
-  mods/<name>/     # mod.json, main.js, …
-  claude-hooks.json  # optional: Claude Code hooks for ./herdr-modkit to install
-  codex-hooks.json   # optional: same grouped format as Claude Code
-  agy-hooks.json     # optional: Antigravity hooks for ./herdr-modkit to install
-  keys.json        # optional: keys ./herdr-modkit install binds, in Herdr's keys.json format
-  test/            # optional
-```
-
 `claude-hooks.json` is shaped like the `hooks` key of `~/.claude/settings.json`, and `agy-hooks.json` is shaped like `~/.gemini/config/hooks.json`, with `{pkg}` standing for the package's folder. A package can have either without a `mods/` folder.
 
 Then add a row to the table above.
