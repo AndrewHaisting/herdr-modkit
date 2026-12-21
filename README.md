@@ -6,8 +6,8 @@ Layouts, mods and agent hooks for [Herdr](https://herdr.dev).
 
 | Package | Stability | What it does |
 | --- | --- | --- |
-| [daily-driver](packages/daily-driver) | — | A full layout with agents grouped by space, Git worktrees, usage and project-root shells. |
-| [agent-usage-gui](packages/agent-usage-gui) | Stable | Track quotas, pace, tokens, projects, models, and activity across Claude Code, Codex, and Antigravity (`agy`), plus OpenCode session activity. |
+| [daily-driver](packages/daily-driver) | In Development | A full layout with agents grouped by space, Git worktrees, usage and project-root shells. |
+| [agent-usage-gui](packages/agent-usage-gui) | In Development | Track quotas, pace, tokens, projects, models, and activity across Claude Code, Codex, and Antigravity (`agy`), plus OpenCode session activity. |
 | [quota-lab](packages/quota-lab) | Experimental | Estimate remaining tokens and compare local usage from the command palette. |
 | [herdr-usage](packages/herdr-usage) | Placeholder | Open a placeholder panel from Herdr’s command palette. |
 
