@@ -6,10 +6,10 @@ Layouts, mods and agent hooks for [Herdr](https://herdr.dev).
 
 | Package | Stability | What it does |
 | --- | --- | --- |
-| [daily-driver-layout](packages/daily-driver-layout) | In Development | A full layout with agents grouped by space, Git worktrees, usage and project-root shells. |
-| [daily-driver-hotkeys](packages/daily-driver-hotkeys) | In Development | Add global shortcuts for new spaces, project shells and Agent Usage. |
-| [agent-usage-gui](packages/agent-usage-gui) | In Development | Track quotas, pace, tokens, projects, models, and activity across Claude Code, Codex, and Antigravity (`agy`), plus OpenCode session activity. |
-| [quota-lab](packages/quota-lab) | Experimental | Estimate remaining tokens and compare local usage from the command palette. |
+| [daily&#8209;driver&#8209;layout](packages/daily-driver-layout) | In&nbsp;Development | A full layout with agents grouped by space, Git worktrees, usage and project-root shells. |
+| [daily&#8209;driver&#8209;hotkeys](packages/daily-driver-hotkeys) | In&nbsp;Development | Add global shortcuts for new spaces, project shells and Agent Usage. |
+| [agent&#8209;usage&#8209;gui](packages/agent-usage-gui) | In&nbsp;Development | Track quotas, pace, tokens, projects, models, and activity across Claude Code, Codex, and Antigravity (`agy`), plus OpenCode session activity. |
+| [quota&#8209;lab](packages/quota-lab) | Experimental | Estimate remaining tokens and compare local usage from the command palette. |
 
 ## Quickstart
 
