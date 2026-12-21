@@ -1,59 +1,31 @@
-# agent-usage-gui
+# Agent Usage
 
-Track quotas, pace, tokens, projects, models, and activity across Claude Code, ChatGPT, Antigravity (`agy`), and OpenCode right in Herdr.
+Track quota limits, token usage and active agents in Herdr.
 
-- **Sidebar widget (`props: { "role": "side" }`):** for Claude, ChatGPT, and Antigravity (Gemini Models, plus the Antigravity Claude/GPT 3P pool whenever used > 0%), shows the 5h and 7d windows side by side: used %, coloured by pace, the reset time (a countdown under 24h, else weekday and clock), and a bar with an even-pace tick. Hover a window for its details. Agents are sorted so the one furthest under its pace (judged by its tighter window) is on top; when the order changes, rows slide to their new places. In a collapsed sidebar (narrower than 160px) it switches to a rail showing the more urgent window per agent. Click anywhere to open the full dashboard.
-- **Full dashboard (`Cmd+Shift+U`):** quota cards with projected burn, stacked activity bars by agent (`24h` / `7d` / `30d` / `All`), agent & project filters, model breakdown, biggest sessions, and a 26-week activity heatmap.
-- **Working agents** — Hover over the working count in the dashboard header to see active agents and nested helpers by workspace. Click a row to focus its pane or peek at a background terminal. Only agents reporting their status to Herdr appear. Context gauges and Git details load on hover when available. These optional details use local tools such as Git, lsof, sqlite3 and Python 3 for linked Codex worktrees.
-- **Zero dependencies:** pure Node (`>= 18`) collector + native Herdr `gpui-kit` UI.
+**In Development**
 
-## Data sources
+## Table of contents
 
-| Agent | Quotas / limits | Transcript history |
+- [Supported agents](#supported-agents)
+- [Setup](#setup)
+
+## Supported agents
+
+| Agent | Quota source | Activity source |
 | --- | --- | --- |
-| **Claude Code** | `~/.claude/statusline/.usage-cache.json` | `~/.claude/projects/**/*.jsonl` |
-| **ChatGPT** (Codex sessions) | `rate_limits` in `~/.codex/sessions/**/*.jsonl` | `~/.codex/{sessions,archived_sessions}/**/*.jsonl` |
-| **Antigravity (`agy`)** | `agy usage --json` (cached 2 min; refresh bypasses TTL) | `~/.gemini/antigravity-cli/brain/*/transcript.jsonl` + `conversation_summaries.db` |
-| **OpenCode v2** | None | `~/.local/share/opencode/opencode.db` via read-only `sqlite3` |
+| Claude Code | Local status line usage cache | Project transcripts |
+| Codex | Rate limits recorded in sessions | Current and archived session logs |
+| Antigravity | `agy usage --json` | Local transcripts and conversation summaries |
+| OpenCode v2 | Unsupported | Local database read with `sqlite3` |
 
-The dashboard counts OpenCode assistant messages, including reasoning in output and both cache reads and writes. It uses the reported cost (including zero) and estimates missing costs for known models. Session counters can include extra usage without a corresponding message, so dashboard totals may be lower.
+The dashboard breaks down local activity by project, model and session. For agents with quota data, it also shows how quickly you’re using your quota and when it resets. Herdr supplies the list of working agents.
 
-## State
+## Setup
 
-`collect.mjs` is the only writer of `~/.local/state/agent-usage-gui/`:
-
-- `agy-quota.json`: the cached Antigravity quota reading.
-- `quota-history.json` stores timestamp, pool, window, plan, percentage and reset metadata only. Both fast polls and full scans record changes. With `--no-state`, no history is written.
-- `snapshot.json`: the last full scan. The dashboard and sidebar read it on open, and only full runs write it.
-- `collect.lock`: held while a run refreshes `agy`, records history, or writes the snapshot. A history update skips a busy lock and retries on the next poll.
-
-Sidebars in several windows and the dashboard can poll at the same time. Only one of them calls `agy`; the others wait briefly and reuse its reading. If a run dies and leaves the lock behind, the next run takes it over once the owning process is gone or the lock is 30 seconds old.
-
-## Install
-
-From the repo root:
+Open Herdr once and make sure jq and Node.js 18+ are available. From the repository root, run
 
 ```sh
 ./herdr-modkit install agent-usage-gui
 ```
 
-This links the mod into `~/.config/herdr-app/mods/agent-usage-gui` and binds `Cmd+Shift+U` to open the dialog.
-
-To add the sidebar widget to your layout (for example in `~/.config/herdr-app/layouts/andy.json`), place a block in your sidebar column:
-
-```json
-{
-  "id": "agent-usage-gui",
-  "type": "block",
-  "content": { "mod": "agent-usage-gui", "props": { "role": "side" } },
-  "size": { "px": 136 }
-}
-```
-
-The initial height is 136px. The widget resizes its layout block to fit the visible pools or the collapsed rail. If you use a different block ID, pass it as `props.block`.
-
-## Test
-
-```sh
-node --test packages/agent-usage-gui/test/*.test.mjs
-```
+Open **Agent Usage** from the command palette or press **Cmd+Shift+U**. The [Daily Driver](../daily-driver) layout also includes the quota sidebar.
