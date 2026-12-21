@@ -1,5 +1,0 @@
-{
-  "global": {
-    "cmd-shift-u": "mod.open:agent-usage-gui"
-  }
-}

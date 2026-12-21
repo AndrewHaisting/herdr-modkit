@@ -55,3 +55,14 @@ Installing or removing a package that has `keys.json` (when `$HERDR_APP_HOME/key
 #### Scenario: Missing jq fails key binding
 - **WHEN** `jq` is not available on `PATH` and the user runs `./herdr-modkit install <name>` for a package with `keys.json`
 - **THEN** `./herdr-modkit` exits non-zero with an error message noting that `jq` is required
+
+### Requirement: Optional Daily Driver shortcuts
+Only `daily-driver-hotkeys` SHALL bind Cmd+N, Cmd+T and Cmd+Shift+U. Installing the layout, Agent Usage or Quota Lab SHALL leave global shortcuts unchanged.
+
+#### Scenario: Install shortcuts
+- **WHEN** the new space, project shell and Agent Usage mods are available and the user installs `daily-driver-hotkeys`
+- **THEN** Herdr binds the three global shortcuts without installing other packages
+
+#### Scenario: Remove previously bundled shortcuts
+- **WHEN** a user removes `daily-driver-hotkeys` after upgrading from bundled shortcuts
+- **THEN** the installer restores the bindings saved by the earlier packages and preserves subsequent user overrides

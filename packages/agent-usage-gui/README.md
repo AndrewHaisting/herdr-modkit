@@ -22,10 +22,10 @@ The dashboard breaks down local activity by project, model and session. For agen
 
 ## Setup
 
-Open Herdr once and make sure jq and Node.js 18+ are available. From the repository root, run
+Open Herdr once and make sure Node.js 18+ is available. From the repository root, run
 
 ```sh
 ./herdr-modkit install agent-usage-gui
 ```
 
-Open **Agent Usage** from the command palette or press **Cmd+Shift+U**. The [Daily Driver Layout](../daily-driver-layout) also includes the quota sidebar.
+Open **Agent Usage** from the command palette. The [Daily Driver Layout](../daily-driver-layout) includes the quota sidebar. [Daily Driver Hotkeys](../daily-driver-hotkeys) adds **Cmd+Shift+U**.

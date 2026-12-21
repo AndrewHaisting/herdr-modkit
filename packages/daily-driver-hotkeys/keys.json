@@ -1,0 +1,7 @@
+{
+  "global": {
+    "cmd-n": "mod.open:daily-driver-new-space",
+    "cmd-t": "mod.open:daily-driver-root-shell",
+    "cmd-shift-u": "mod.open:agent-usage-gui"
+  }
+}

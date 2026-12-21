@@ -86,7 +86,7 @@ rmdir "$HERDR_APP_HOME/mods/no-such-pkg"
 catalog_ok=1
 for p in "$ROOT"/packages/*/; do
   p=${p%/}
-  if [ -d "$p/mods" ] || [ -f "$p/claude-hooks.json" ] || [ -f "$p/agy-hooks.json" ]; then
+  if [ -f "$p/keys.json" ] || [ -d "$p/mods" ] || [ -f "$p/claude-hooks.json" ] || [ -f "$p/agy-hooks.json" ]; then
     name=$(basename "$p")
     if ! grep -Fq "[$name](packages/$name)" "$ROOT/README.md"; then
       echo "  missing README.md catalog row for $name" >&2
