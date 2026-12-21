@@ -16,6 +16,7 @@ A Herdr layout for managing agents, Git worktrees and terminals by project.
 | Projects | Each Herdr space groups agents and terminals around a project folder. |
 | Git worktrees | The sidebar uses Git to show branches and changes. It periodically fetches the base branch from origin, including on connected machines. |
 | Antigravity | A hook tracks the worktree each agent is using. |
+| Sidebar footer | Click **This computer** or the active machine name to switch, add or manage machines. The gear opens Settings. |
 | Usage | [Agent Usage](../agent-usage-gui) shows quotas in the sidebar. Click the widget to open the dashboard. |
 
 ## Setup
