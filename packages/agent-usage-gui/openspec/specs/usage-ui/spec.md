@@ -231,25 +231,6 @@ The dashboard SHALL mark a future weekly cap on the same pool’s 5H chart only 
 - **WHEN** either forecast is unavailable, the weekly forecast stays below the cap, or the weekly cap coincides with or follows the first short deadline
 - **THEN** the 5H card retains its own judgement and chart
 
-### Requirement: Quota Lab estimates
-The usage package SHALL expose Quota Lab through a command palette entry only. The dialog SHALL show estimates separately by pool and window, using up to twelve recent token rates. Training intervals SHALL span at least two percentage points without crossing a reset or a plan change.
-
-#### Scenario: First open after background polling
-- **WHEN** three eligible intervals match local token activity
-- **THEN** the dialog shows estimated remaining tokens and capacity using the median rate and the middle half of observed rates for the range
-
-#### Scenario: Backtesting
-- **WHEN** another eligible interval arrives after the first three
-- **THEN** the dialog measures prediction error using only earlier intervals for that prediction
-
-#### Scenario: OpenCode activity
-- **WHEN** the local OpenCode database supplies usage by provider
-- **THEN** the dialog shows it separately in seven-day activity and excludes it from subscription estimates
-
-#### Scenario: Understanding the estimates
-- **WHEN** the dialog displays a report
-- **THEN** a summary describes local quota history and retention, and shows learning progress or output tokens per percentage point for the window with the most samples
-
 ### Requirement: Working agent breakdown
 
 The full dashboard SHALL count each working Herdr terminal once by address, including live background subagents. Pane status SHALL take precedence when both sources report a terminal. Hovering the count SHALL show a scrollable workspace breakdown with agent and subagent totals, nested working helpers, activity indicators and available context and Git details.

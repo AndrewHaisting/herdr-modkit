@@ -36,9 +36,10 @@ for mod in $(jq -r '.. | objects | .mod // empty' "$layout"); do
   case "$mod" in pane|workspace-status) continue ;; esac
   [ -f "$app/mods/$mod/main.js" ]
 done
-for mod in daily-driver-new-space daily-driver-root-shell quota-lab; do
+for mod in daily-driver-new-space daily-driver-root-shell; do
   [ -L "$app/mods/$mod" ]
 done
+[ ! -e "$app/mods/quota-lab" ]
 jq -e '.global["cmd-t"] == "mod.open:daily-driver-root-shell" and .global["cmd-n"] == "mod.open:daily-driver-new-space"' "$app/keys.json" >/dev/null
 hook=$(jq -r '."daily-driver-worktree-cwd".SessionStart[0].command' "$AGY_CONFIG_DIR/hooks.json")
 [ "$hook" = "\"$PWD/packages/daily-driver/mods/daily-driver-sidebar/herdr-worktree-cwd.sh\"" ]
