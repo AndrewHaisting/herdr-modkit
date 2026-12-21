@@ -88,7 +88,9 @@ for p in "$ROOT"/packages/*/; do
   p=${p%/}
   if [ -f "$p/keys.json" ] || [ -d "$p/mods" ] || [ -f "$p/claude-hooks.json" ] || [ -f "$p/agy-hooks.json" ]; then
     name=$(basename "$p")
-    if ! grep -Fq "[$name](packages/$name)" "$ROOT/README.md"; then
+    # The catalog uses nonbreaking hyphens in link labels only.
+    label=$(printf '%s' "$name" | sed 's/-/\&#8209;/g')
+    if ! grep -Fq "[$label](packages/$name)" "$ROOT/README.md"; then
       echo "  missing README.md catalog row for $name" >&2
       catalog_ok=0
     fi
