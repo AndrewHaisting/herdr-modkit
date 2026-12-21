@@ -45,7 +45,7 @@ check "default invocation, list, and ls produce identical output" \
 check "list prints PACKAGE STATUS WHAT header" \
   'printf "%s\n" "$out_list" | head -n 1 | grep -Eq "^PACKAGE +STATUS +WHAT$"'
 check "list shows uninstalled packages with - status" \
-  'printf "%s\n" "$out_list" | grep -Eq "^herdr-usage +- +" \
+  'printf "%s\n" "$out_list" | grep -Eq "^agent-usage-gui +- +" \
    && printf "%s\n" "$out_list" | grep -Eq "^daily-driver +- +"'
 check "list strips Markdown links from blurbs" \
   '! printf "%s\n" "$out_list" | grep -Eq "\[[^]]+\]\([^)]+\)"'
@@ -60,9 +60,9 @@ err_cmd=$("$ROOT/herdr-modkit" bogus 2>&1 >/dev/null || true)
 check "unknown command exits non-zero with herdr-modkit: diagnostic" \
   '! "$ROOT/herdr-modkit" bogus >/dev/null 2>&1 && printf "%s" "$err_cmd" | grep -q "^herdr-modkit:"'
 
-err_flag=$("$ROOT/herdr-modkit" install --bogus herdr-usage 2>&1 >/dev/null || true)
+err_flag=$("$ROOT/herdr-modkit" install --bogus agent-usage-gui 2>&1 >/dev/null || true)
 check "unknown install flag exits non-zero with herdr-modkit: diagnostic" \
-  '! "$ROOT/herdr-modkit" install --bogus herdr-usage >/dev/null 2>&1 && printf "%s" "$err_flag" | grep -q "^herdr-modkit:"'
+  '! "$ROOT/herdr-modkit" install --bogus agent-usage-gui >/dev/null 2>&1 && printf "%s" "$err_flag" | grep -q "^herdr-modkit:"'
 
 err_no_install=$("$ROOT/herdr-modkit" install 2>&1 >/dev/null || true)
 check "install with no args exits non-zero with herdr-modkit: diagnostic" \
@@ -98,14 +98,24 @@ check "every recognized package has a root README.md catalog row" '[ "$catalog_o
 
 # --- 2. herdr-modkit-mods ---------------------------------------------------------
 
-"$ROOT/herdr-modkit" install herdr-usage >/dev/null
-dest="$HERDR_APP_HOME/mods/herdr-usage"
-expected="$ROOT/packages/herdr-usage/mods/herdr-usage"
+# Exercise a plain mod without publishing a placeholder in the catalog.
+fixture="$T/mod-test"
+mkdir -p "$fixture/packages/plain/mods/plain"
+cp "$ROOT/herdr-modkit" "$fixture/herdr-modkit"
+echo '{}' > "$fixture/packages/plain/mods/plain/mod.json"
+printf '# Plain\n\nTest mod.\n' > "$fixture/packages/plain/README.md"
+for package in daily-driver agent-usage-gui; do
+  ln -s "$ROOT/packages/$package" "$fixture/packages/$package"
+done
+
+"$fixture/herdr-modkit" install plain >/dev/null
+dest="$HERDR_APP_HOME/mods/plain"
+expected="$fixture/packages/plain/mods/plain"
 
 check "default install symlinks mod into HERDR_APP_HOME/mods" \
   '[ -L "$dest" ] && [ "$(readlink "$dest")" = "$expected" ]'
 check "list reports linked for symlinked mod" \
-  '"$ROOT/herdr-modkit" list | grep -Eq "^herdr-usage +linked +"'
+  '"$fixture/herdr-modkit" list | grep -Eq "^plain +linked +"'
 check "install invokes herdr-app check on destination" \
   'grep -Fq "check $dest" "$T/herdr-check.log"'
 
@@ -113,54 +123,54 @@ check "install invokes herdr-app check on destination" \
 rm -f "$dest"
 ln -s "$T/elsewhere" "$dest"
 echo 1 >"$T/herdr-check-rc"
-"$ROOT/herdr-modkit" install herdr-usage >/dev/null
+"$fixture/herdr-modkit" install plain >/dev/null
 rm -f "$T/herdr-check-rc"
 check "reinstall replaces existing symlink and ignores non-zero herdr-app check" \
   '[ -L "$dest" ] && [ "$(readlink "$dest")" = "$expected" ]'
 
 # Remove checkout symlink
-"$ROOT/herdr-modkit" remove herdr-usage >/dev/null
+"$fixture/herdr-modkit" remove plain >/dev/null
 check "remove deletes symlink pointing into current checkout" '[ ! -e "$dest" ] && [ ! -L "$dest" ]'
 
 # Copy install (--copy before and after package name)
-"$ROOT/herdr-modkit" install --copy herdr-usage >/dev/null
+"$fixture/herdr-modkit" install --copy plain >/dev/null
 check "--copy before package name copies mod as real directory" \
   '[ -d "$dest" ] && [ ! -L "$dest" ] && [ -f "$dest/mod.json" ]'
 check "list reports installed for copied mod" \
-  '"$ROOT/herdr-modkit" list | grep -Eq "^herdr-usage +installed +"'
+  '"$fixture/herdr-modkit" list | grep -Eq "^plain +installed +"'
 
 # Overwrite protection for non-symlink destination
 echo "keep-me" >"$dest/.sentinel"
-err_overwrite=$("$ROOT/herdr-modkit" install herdr-usage 2>&1 >/dev/null || true)
+err_overwrite=$("$fixture/herdr-modkit" install plain 2>&1 >/dev/null || true)
 check "install refuses to overwrite non-symlink directory and preserves contents" \
-  '! "$ROOT/herdr-modkit" install herdr-usage >/dev/null 2>&1 \
+  '! "$fixture/herdr-modkit" install plain >/dev/null 2>&1 \
    && printf "%s" "$err_overwrite" | grep -q "^herdr-modkit:" \
    && [ "$(cat "$dest/.sentinel")" = "keep-me" ]'
 
 # Remove copied directory, then test --copy after package name
-"$ROOT/herdr-modkit" remove herdr-usage >/dev/null
+"$fixture/herdr-modkit" remove plain >/dev/null
 check "remove deletes copied mod directory" '[ ! -e "$dest" ]'
 
-"$ROOT/herdr-modkit" install herdr-usage --copy >/dev/null
+"$fixture/herdr-modkit" install plain --copy >/dev/null
 check "--copy after package name copies mod as real directory" \
   '[ -d "$dest" ] && [ ! -L "$dest" ]'
-"$ROOT/herdr-modkit" remove herdr-usage >/dev/null
+"$fixture/herdr-modkit" remove plain >/dev/null
 
 # Foreign symlink skip on remove
 mkdir -p "$T/other-checkout/mod"
 ln -s "$T/other-checkout/mod" "$dest"
-err_skip=$("$ROOT/herdr-modkit" remove herdr-usage 2>&1 >/dev/null)
+err_skip=$("$fixture/herdr-modkit" remove plain 2>&1 >/dev/null)
 check "remove skips symlink pointing outside checkout with warning" \
   '[ -L "$dest" ] && printf "%s" "$err_skip" | grep -q "skipped"'
 rm -f "$dest"
 
 # Multiple packages in one command
-"$ROOT/herdr-modkit" install herdr-usage daily-driver >/dev/null
+"$fixture/herdr-modkit" install plain daily-driver >/dev/null
 check "install accepts multiple packages in one command" \
-  '[ -L "$dest" ] && "$ROOT/herdr-modkit" list | grep -Eq "^daily-driver +linked +"'
-"$ROOT/herdr-modkit" remove herdr-usage daily-driver >/dev/null
+  '[ -L "$dest" ] && "$fixture/herdr-modkit" list | grep -Eq "^daily-driver +linked +"'
+"$fixture/herdr-modkit" remove plain daily-driver >/dev/null
 check "remove accepts multiple packages in one command" \
-  '[ ! -L "$dest" ] && "$ROOT/herdr-modkit" list | grep -Eq "^daily-driver +- +"'
+  '[ ! -L "$dest" ] && "$fixture/herdr-modkit" list | grep -Eq "^daily-driver +- +"'
 
 # --- 3. herdr-modkit-keys & herdr-modkit-hooks extras -----------------------------------
 

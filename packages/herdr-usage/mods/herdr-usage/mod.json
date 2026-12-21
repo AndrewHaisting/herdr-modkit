@@ -1,6 +1,0 @@
-{
-  "place": "none",
-  "palette": [
-    { "title": "Herdr Usage", "command": "mod.open", "args": { "name": "herdr-usage" } }
-  ]
-}
