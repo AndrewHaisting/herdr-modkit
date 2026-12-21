@@ -6,11 +6,11 @@ Defines the Herdr integration, compact sidebar widget, and full usage dashboard 
 
 ## Requirements
 
-### Requirement: Mod registration, dialog overlay, and keybinding
-The package SHALL register `agent-usage-gui` as a Herdr dialog overlay (`width: 1160`, `height: 0.9`, `place: "none"`) with a command palette entry in group `"Usage"` invoking `mod.open`, and ship `keys.json` binding global `cmd-shift-u` to `mod.open:agent-usage-gui`. When mounted with `props.role === "side"`, the mod SHALL render the sidebar widget instead of the dialog.
+### Requirement: Mod registration, and dialog overlay
+The package SHALL register `agent-usage-gui` as a Herdr dialog overlay (`width: 1160`, `height: 0.9`, `place: "none"`) with a command palette entry in group `"Usage"` invoking `mod.open`. Installing this package SHALL leave global shortcuts unchanged. When mounted with `props.role === "side"`, the mod SHALL render the sidebar widget instead of the dialog.
 
-#### Scenario: Opening via keybinding or command palette
-- **WHEN** the user presses `Cmd+Shift+U` or selects `"Agent Usage (Claude, ChatGPT, Antigravity)"` from the palette
+#### Scenario: Opening via command palette
+- **WHEN** the user selects Agent Usage from the palette
 - **THEN** Herdr opens `agent-usage-gui` as a dialog overlay
 
 #### Scenario: Mounting as a sidebar block

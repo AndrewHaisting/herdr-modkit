@@ -7,7 +7,7 @@ Defines what constitutes an installable package under `packages/<name>/`, how `.
 ## Requirements
 
 ### Requirement: Package recognition
-The `./herdr-modkit` CLI SHALL recognize a directory `packages/<name>/` as a package if and only if it contains a `layouts/` or `mods/` directory or one of `claude-hooks.json`, `codex-hooks.json`, or `agy-hooks.json`.
+The `./herdr-modkit` CLI SHALL recognize a directory `packages/<name>/` as a package if and only if it contains a `layouts/` or `mods/` directory or one of `keys.json`, `claude-hooks.json`, `codex-hooks.json`, or `agy-hooks.json`.
 
 #### Scenario: Mod-only package
 - **WHEN** `packages/my-mod/` contains `mods/my-mod/` and no hook files
@@ -18,7 +18,7 @@ The `./herdr-modkit` CLI SHALL recognize a directory `packages/<name>/` as a pac
 - **THEN** `./herdr-modkit` recognizes `my-hooks` as a package
 
 #### Scenario: Unrecognized directory
-- **WHEN** `packages/scratch/` contains only a `README.md` or other files without a layout directory, mod directory or recognized hook file
+- **WHEN** `packages/scratch/` contains only a `README.md` or other files without a layout directory, mod directory, keys file or recognized hook file
 - **THEN** `./herdr-modkit list` omits `scratch` and `./herdr-modkit install scratch` exits non-zero with an error message naming `scratch`
 
 #### Scenario: Removed package
@@ -37,7 +37,7 @@ When listing packages, `./herdr-modkit` SHALL derive each package's one-line des
 - **THEN** `./herdr-modkit list` displays an empty description column without failing
 
 ### Requirement: Package listing and status reporting
-Running `./herdr-modkit` with no arguments, `./herdr-modkit list`, or `./herdr-modkit ls` SHALL print a table with columns `PACKAGE`, `STATUS`, and `WHAT` containing every recognized package. Status SHALL be `linked` when a mod's destination is a symlink, `installed` when it is a directory, `hooked` for a hook-only package whose Claude Code or Antigravity hooks are installed, and `-` otherwise.
+Running `./herdr-modkit` with no arguments, `./herdr-modkit list`, or `./herdr-modkit ls` SHALL print a table with columns `PACKAGE`, `STATUS`, and `WHAT` containing every recognized package. Status SHALL be `linked` when a mod's destination is a symlink, `installed` when it is a directory, `hooked` for a hook-only package whose Claude Code or Antigravity hooks are installed, `bound` for a shortcuts-only package with a saved bindings file, and `-` otherwise.
 
 #### Scenario: Default invocation lists packages
 - **WHEN** the user runs `./herdr-modkit` with no arguments

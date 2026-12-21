@@ -16,7 +16,7 @@ A Herdr layout for managing agents, Git worktrees and terminals by project.
 | Projects | Each Herdr space groups agents and terminals around a project folder. |
 | Git worktrees | The sidebar uses Git to show branches and changes. It periodically fetches the base branch from origin, including on connected machines. |
 | Antigravity | A hook tracks the worktree each agent is using. |
-| Usage | [Agent Usage](../agent-usage-gui) shows quotas in the sidebar and opens a dashboard with **Cmd+Shift+U**. |
+| Usage | [Agent Usage](../agent-usage-gui) shows quotas in the sidebar. Click the widget to open the dashboard. |
 
 ## Setup
 
@@ -27,4 +27,4 @@ On macOS, open Herdr once and make sure Git, jq and Node.js 18+ are available. F
 herdr-app do layout.switch --name daily-driver-layout
 ```
 
-The installer adds Agent Usage if needed and registers the Antigravity hook. It binds **Cmd+N** to create a space and **Cmd+T** to open a shell at the project root. Both shortcuts apply across layouts.
+The installer adds Agent Usage if needed and registers the Antigravity hook. For optional global shortcuts, install [Daily Driver Hotkeys](../daily-driver-hotkeys) separately.

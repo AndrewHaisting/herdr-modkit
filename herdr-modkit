@@ -27,9 +27,9 @@ migrate_keys() {
   fi
 }
 
-# A package has a layout, a Herdr mod (mods/<id>/), Claude Code hooks (claude-hooks.json),
+# A package has shortcuts, a layout, a Herdr mod (mods/<id>/), Claude Code hooks (claude-hooks.json),
 # Codex hooks (codex-hooks.json), Antigravity hooks (agy-hooks.json), or any combination of them.
-is_pkg() { [ -d "$1/layouts" ] || [ -d "$1/mods" ] || [ -f "$1/claude-hooks.json" ] || [ -f "$1/codex-hooks.json" ] || [ -f "$1/agy-hooks.json" ]; }
+is_pkg() { [ -f "$1/keys.json" ] || [ -d "$1/layouts" ] || [ -d "$1/mods" ] || [ -f "$1/claude-hooks.json" ] || [ -f "$1/codex-hooks.json" ] || [ -f "$1/agy-hooks.json" ]; }
 
 pkg_dir() {
   case "$1" in ""|.*|*[!a-zA-Z0-9_-]*) die "invalid package name '$1'" ;; esac
@@ -209,7 +209,7 @@ remove_keys() {
   jq --slurpfile p "$pkeys" --slurpfile s "$saved" '
     reduce ($p[0] | to_entries[]) as $sec (.;
       reduce ($sec.value | to_entries[]) as $k (.;
-        if .[$sec.key][$k.key] == $k.value then
+        if ($s[0][$sec.key] | has($k.key)) and .[$sec.key][$k.key] == $k.value then
           ($s[0][$sec.key][$k.key]) as $old
           | if $old == null then del(.[$sec.key][$k.key]) else .[$sec.key][$k.key] = $old end
         else . end))
@@ -221,6 +221,21 @@ remove_keys() {
 
 # -----------------------------------------------------------------------------
 
+# Older installs backed up subsets of the three shortcuts separately.
+# Restore only keys present in each backup before taking a combined one.
+restore_bundled_keys() (
+  migrate_keys "$1"
+  if [ -f "$STATE/$1.keys.json" ]; then
+    remove_keys "$1" "$ROOT/packages/daily-driver-hotkeys"
+  fi
+)
+
+restore_all_bundled_keys() {
+  for previous in daily-driver daily-driver-layout agent-usage-gui; do
+    restore_bundled_keys "$previous"
+  done
+}
+
 list() {
   printf '%-24s %-10s %s\n' PACKAGE STATUS WHAT
   for p in "$ROOT"/packages/*/; do
@@ -231,6 +246,7 @@ list() {
       for layout in "$p"/layouts/*.json; do st=$(status "$APP/layouts/${layout##*/}"); done
     elif [ -d "$p/mods" ]; then
       for m in "$p"/mods/*/; do st=$(status "$MODS/$(basename "$m")"); done
+    elif [ -f "$p/keys.json" ] && [ -f "$STATE/${p##*/}.keys.json" ]; then st="bound"
     elif hooks_status "$p" || codex_hooks status "$p" || agy_hooks_status "$p"; then st="hooked"
     fi
     printf '%-24s %-10s %s\n' "$(basename "$p")" "$st" "$(blurb "$p")"
@@ -255,6 +271,11 @@ install_one() (
     fi
     if [ -f "$dir/keys.json" ] && [ -f "$APP/keys.json" ]; then
       jq -e 'type == "object"' "$APP/keys.json" >/dev/null || die "invalid keys.json"
+    fi
+    if [ "$name" = daily-driver-hotkeys ]; then
+      for target in daily-driver-new-space daily-driver-root-shell agent-usage-gui; do
+        [ -f "$MODS/$target/mod.json" ] || die "missing $target; install daily-driver-layout first"
+      done
     fi
     # Detect conflicts before installing dependencies or replacing links.
     for src in "$dir"/mods/*/ "$dir"/layouts/*.json; do
@@ -301,6 +322,9 @@ install_one() (
       if [ -d "$src" ] && command -v herdr-app >/dev/null; then herdr-app check "$dest" || true; fi
     done
     migrate_keys "$name"
+    if [ "$name" = daily-driver-hotkeys ]; then
+      restore_all_bundled_keys
+    fi
     add_keys "$name" "$dir"
     if [ -f "$dir/claude-hooks.json" ]; then hooks_install "$dir"; fi
     if [ -f "$dir/agy-hooks.json" ]; then agy_hooks_install "$dir"; fi
@@ -322,7 +346,7 @@ remove_pkg() {
       agy_hooks_remove "$ROOT/packages/$name"
       continue
     fi
-    # The renamed layout keeps the same mods and shortcuts. Use its
+    # The renamed layout keeps the same mods. Use its
     # manifest to remove an older install, matching only the old paths.
     if [ "$name" = daily-driver ]; then
       dir=$(pkg_dir daily-driver-layout)
@@ -363,8 +387,13 @@ remove_pkg() {
       rm -f "$marker"
       echo "removed $dest"
     done
-    migrate_keys "$name"
-    if [ -f "$STATE/$name.keys.json" ]; then remove_keys "$name" "$dir"; fi
+    case "$name" in
+      daily-driver|daily-driver-layout|agent-usage-gui) restore_bundled_keys "$name" ;;
+      *)
+        if [ "$name" = daily-driver-hotkeys ]; then restore_all_bundled_keys; fi
+        migrate_keys "$name"
+        if [ -f "$STATE/$name.keys.json" ]; then remove_keys "$name" "$dir"; fi ;;
+    esac
     if [ -f "$dir/claude-hooks.json" ]; then hooks_remove "$dir"; fi
     if [ -f "$dir/agy-hooks.json" ]; then agy_hooks_remove "$ROOT/packages/$name"; fi
     if [ -f "$dir/codex-hooks.json" ]; then codex_hooks remove "$dir"; fi

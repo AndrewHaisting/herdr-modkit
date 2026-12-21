@@ -7,6 +7,7 @@ Layouts, mods and agent hooks for [Herdr](https://herdr.dev).
 | Package | Stability | What it does |
 | --- | --- | --- |
 | [daily-driver-layout](packages/daily-driver-layout) | In Development | A full layout with agents grouped by space, Git worktrees, usage and project-root shells. |
+| [daily-driver-hotkeys](packages/daily-driver-hotkeys) | In Development | Add global shortcuts for new spaces, project shells and Agent Usage. |
 | [agent-usage-gui](packages/agent-usage-gui) | In Development | Track quotas, pace, tokens, projects, models, and activity across Claude Code, Codex, and Antigravity (`agy`), plus OpenCode session activity. |
 | [quota-lab](packages/quota-lab) | Experimental | Estimate remaining tokens and compare local usage from the command palette. |
 
@@ -25,16 +26,16 @@ git clone git@github.com:AndrewHaisting/herdr-modkit.git && cd herdr-modkit
 herdr-app do layout.switch --name daily-driver-layout
 ```
 
-Open Herdr once before installing. Daily Driver Layout needs jq and Node.js 18+ on Herdr's PATH. Review [its shortcuts and Antigravity hook](packages/daily-driver-layout) before installing. For the standalone usage panel, run `./herdr-modkit install agent-usage-gui`.
+Open Herdr once before installing. Daily Driver Layout needs jq and Node.js 18+ on Herdr's PATH. Review [its Antigravity hook](packages/daily-driver-layout) before installing. For the standalone usage panel, run `./herdr-modkit install agent-usage-gui`.
 
 - By default, layouts and mods are linked into `~/.config/herdr-app/`. Run `git pull --ff-only` to update linked files. Rerun install for new files, shortcuts or hook registrations.
 - Prefer a plain copy? Add `--copy`.
 - Some packages are agent hooks instead of (or as well as) a mod. For those, `install` adds the hooks to `~/.claude/settings.json`, `~/.codex/hooks.json` and/or `~/.gemini/config/hooks.json`, pointing at this checkout, and `remove` takes them out again. Nothing else in your settings changes.
-- Some mods come with keys. `install` binds them in your `keys.json` (with `jq`), saving anything they replace, and `remove` puts it back.
+- Global shortcuts are opt-in. After installing the layout, run `./herdr-modkit install daily-driver-hotkeys` to bind Cmd+N, Cmd+T and Cmd+Shift+U. Run `./herdr-modkit remove daily-driver-hotkeys` to restore previous bindings, including those replaced by older bundled installs.
 - Changed your mind? Run `./herdr-modkit remove <name>`. No hard feelings.
 - You can also ask your Herdr agent to install a mod from here.
 
-Each package keeps the usual `mods/<id>/` layout, so [herdr-pkg](https://github.com/manastalukdar/herdr-pkg) can install them too.
+Mod packages keep the usual `mods/<id>/` layout, so [herdr-pkg](https://github.com/manastalukdar/herdr-pkg) can install them too.
 
 `claude-hooks.json` is shaped like the `hooks` key of `~/.claude/settings.json`, and `agy-hooks.json` is shaped like `~/.gemini/config/hooks.json`, with `{pkg}` standing for the package's folder. A package can have either without a `mods/` folder.
 
