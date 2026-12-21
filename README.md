@@ -4,12 +4,14 @@ Layouts, mods and agent hooks for [Herdr](https://herdr.dev).
 
 ## Packages
 
-| Package | What it does |
-| --- | --- |
-| [daily-driver](packages/daily-driver) | A full layout with agents grouped by space, Git worktrees, usage and project-root shells. |
-| [agent-usage-gui](packages/agent-usage-gui) | Track quotas, pace, tokens, projects, models, and activity across Claude Code, Codex, and Antigravity (`agy`), plus OpenCode session activity. |
-| [quota-lab](packages/agent-usage-gui#quota-lab) | Estimate remaining tokens and compare local usage from the command palette. Included with agent-usage-gui. |
-| [herdr-usage](packages/herdr-usage) | Open a placeholder panel from Herdr’s command palette. |
+| Package | Stability | What it does |
+| --- | --- | --- |
+| [daily-driver](packages/daily-driver) | — | A full layout with agents grouped by space, Git worktrees, usage and project-root shells. |
+| [agent-usage-gui](packages/agent-usage-gui) | Stable | Track quotas, pace, tokens, projects, models, and activity across Claude Code, Codex, and Antigravity (`agy`), plus OpenCode session activity. |
+| [quota-lab](packages/quota-lab) | Experimental | Estimate remaining tokens and compare local usage from the command palette. |
+| [herdr-usage](packages/herdr-usage) | Placeholder | Open a placeholder panel from Herdr’s command palette. |
+
+Quota Lab is opt-in. Run `./herdr-modkit install quota-lab` to add it, including Agent Usage if needed. If you previously installed the bundled version, run `./herdr-modkit remove quota-lab` after pulling, then reinstall it if you want to keep it.
 
 Retiring the old tab updater? Run `./herdr-modkit remove tab-namer` to unregister its Claude, Codex and Antigravity hooks, then restart those agents.
 

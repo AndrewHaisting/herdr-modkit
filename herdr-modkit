@@ -328,6 +328,15 @@ remove_pkg() {
       [ -e "$src" ] || continue
       dest="$APP/${src#"$dir"/}"
       marker="$STATE/$name/${src##*/}"
+      # Quota Lab used to ship inside agent-usage-gui. Only remove that
+      # checkout's old link or a copy tracked by the previous installer.
+      if [ "$name" = quota-lab ] && [ "${src##*/}" = quota-lab ]; then
+        if [ -L "$dest" ] && [ "$(readlink "$dest")" = "$ROOT/packages/agent-usage-gui/mods/quota-lab" ]; then
+          src=$(readlink "$dest")
+        elif [ ! -L "$dest" ] && [ ! -f "$marker" ]; then
+          marker="$STATE/agent-usage-gui/quota-lab"
+        fi
+      fi
       if [ -L "$dest" ]; then
         if [ "$(readlink "$dest")" != "$src" ]; then
           echo "skipped $dest (links somewhere else)" >&2

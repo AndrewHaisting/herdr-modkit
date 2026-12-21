@@ -2,11 +2,17 @@ import fs from "node:fs";
 import path from "node:path";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
-import {
-  scanClaude, scanCodex, scanAntigravity, readClaudeLimits, readAgyLimits, recordHistory, parseArgs, readJson,
-} from "../agent-usage-gui/collect.mjs";
-import { pools, readings, mergeHistory } from "../agent-usage-gui/quota-history.mjs";
 import { estimate } from "./estimate.mjs";
+
+// Copies have sibling mods. Node resolves linked mods to their package directories.
+const sibling = new URL("../agent-usage-gui/", import.meta.url);
+const usage = fs.existsSync(sibling)
+  ? sibling
+  : new URL("../../../agent-usage-gui/mods/agent-usage-gui/", import.meta.url);
+const {
+  scanClaude, scanCodex, scanAntigravity, readClaudeLimits, readAgyLimits, recordHistory, parseArgs, readJson,
+} = await import(new URL("collect.mjs", usage));
+const { pools, readings, mergeHistory } = await import(new URL("quota-history.mjs", usage));
 
 const WEEK = 7 * 86400000;
 
