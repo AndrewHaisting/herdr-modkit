@@ -48,7 +48,7 @@ Sidebars in several windows and the dashboard can poll at the same time. Only on
 From the repo root:
 
 ```sh
-./cellar install agent-usage-gui
+./herdr-modkit install agent-usage-gui
 ```
 
 This links the mod into `~/.config/herdr-app/mods/agent-usage-gui` and binds `Cmd+Shift+U` to open the dialog.

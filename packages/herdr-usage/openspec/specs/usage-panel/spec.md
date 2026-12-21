@@ -21,7 +21,7 @@ The package SHALL provide “Herdr Usage” in Herdr’s command palette as its 
 
 ### Requirement: Self-contained package
 
-The mod SHALL follow the Cellar package layout and keep its OpenSpec project within the package.
+The mod SHALL follow the herdr-modkit package layout and keep its OpenSpec project within the package.
 
 #### Scenario: Locate the panel source
 - **WHEN** a contributor opens `packages/herdr-usage/`

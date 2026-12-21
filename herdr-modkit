@@ -1,8 +1,8 @@
 #!/bin/sh
-# The cellar: browse and take Herdr mods à la carte.
-#   ./cellar                         list what's here
-#   ./cellar install <name>... [--copy]   link (or copy) mods into Herdr
-#   ./cellar remove <name>...        take them back out
+# Install Herdr layouts, mods and hooks.
+#   ./herdr-modkit                         list what's here
+#   ./herdr-modkit install <name>... [--copy]   link (or copy) layouts and mods into Herdr
+#   ./herdr-modkit remove <name>...        take them back out
 # A package's keys.json, if it has one, is merged into Herdr's on install
 # (any binding it replaces is saved) and taken back out on remove.
 set -e
@@ -11,19 +11,29 @@ HOOK_FILE=claude-hooks.json
 ROOT="$(cd "$(dirname "$0")" && pwd)"
 APP="${HERDR_APP_HOME:-$HOME/.config/herdr-app}"
 MODS="$APP/mods"
-STATE="$APP/.cellar"   # hidden, so Herdr doesn't reload on it
+STATE="$APP/.herdr-modkit"   # hidden, so Herdr doesn't reload on it
 SETTINGS="${CLAUDE_CONFIG_DIR:-$HOME/.claude}/settings.json"
 CODEX_HOOKS="${CODEX_HOME:-$HOME/.codex}/hooks.json"
 AGY_HOOKS="${AGY_CONFIG_DIR:-$HOME/.gemini/config}/hooks.json"
 
-die() { echo "cellar: $*" >&2; exit 1; }
+die() { echo "${0##*/}: $*" >&2; exit 1; }
 
-# A package has a Herdr mod (mods/<id>/), Claude Code hooks (claude-hooks.json),
+# Migrate one previous shortcut backup at a time, only on install or removal.
+migrate_keys() {
+  old="$APP/.cellar/$1.keys.json"
+  if [ -f "$old" ] && [ ! -e "$STATE/$1.keys.json" ]; then
+    mkdir -p "$STATE"
+    mv "$old" "$STATE/$1.keys.json"
+  fi
+}
+
+# A package has a layout, a Herdr mod (mods/<id>/), Claude Code hooks (claude-hooks.json),
 # Codex hooks (codex-hooks.json), Antigravity hooks (agy-hooks.json), or any combination of them.
-is_pkg() { [ -d "$1/mods" ] || [ -f "$1/claude-hooks.json" ] || [ -f "$1/codex-hooks.json" ] || [ -f "$1/agy-hooks.json" ]; }
+is_pkg() { [ -d "$1/layouts" ] || [ -d "$1/mods" ] || [ -f "$1/claude-hooks.json" ] || [ -f "$1/codex-hooks.json" ] || [ -f "$1/agy-hooks.json" ]; }
 
 pkg_dir() {
-  [ -n "$1" ] && is_pkg "$ROOT/packages/$1" || die "no package named '$1' (try ./cellar)"
+  case "$1" in ""|.*|*[!a-zA-Z0-9_-]*) die "invalid package name '$1'" ;; esac
+  is_pkg "$ROOT/packages/$1" || die "no package named '$1' (try ./herdr-modkit)"
   echo "$ROOT/packages/$1"
 }
 
@@ -33,9 +43,9 @@ blurb() {
 }
 
 status() {
-  dest="$MODS/$(basename "$1")"
+  dest=$1
   if [ -L "$dest" ]; then echo "linked"
-  elif [ -d "$dest" ]; then echo "installed"
+  elif [ -e "$dest" ]; then echo "installed"
   else echo "-"
   fi
 }
@@ -164,7 +174,7 @@ add_keys() {
   [ -f "$pkeys" ] || return 0
   command -v jq >/dev/null || die "$name binds keys, which needs jq (brew install jq)"
   if [ ! -f "$ukeys" ]; then
-    echo "cellar: no $ukeys yet; open Herdr once, then install $name again to bind its keys" >&2
+    echo "${0##*/}: no $ukeys yet; open Herdr once, then install $name again to bind its keys" >&2
     return 0
   fi
   saved="$STATE/$name.keys.json"
@@ -217,56 +227,116 @@ list() {
     p=${p%/}
     is_pkg "$p" || continue
     st="-"
-    if [ -d "$p/mods" ]; then
-      for m in "$p"/mods/*/; do st=$(status "$m"); done
+    if [ -d "$p/layouts" ]; then
+      for layout in "$p"/layouts/*.json; do st=$(status "$APP/layouts/${layout##*/}"); done
+    elif [ -d "$p/mods" ]; then
+      for m in "$p"/mods/*/; do st=$(status "$MODS/$(basename "$m")"); done
     elif hooks_status "$p" || codex_hooks status "$p" || agy_hooks_status "$p"; then st="hooked"
     fi
     printf '%-24s %-10s %s\n' "$(basename "$p")" "$st" "$(blurb "$p")"
   done
 }
 
-install_pkg() {
-  copy=$1; shift
-  for name in "$@"; do
+# Use a subshell for each package so dependencies cannot change caller state.
+install_one() (
+    name=$1
     dir=$(pkg_dir "$name")
-    if [ -d "$dir/mods" ]; then
-      mkdir -p "$MODS"
-      for src in "$dir"/mods/*/; do
-        src=${src%/}
-        dest="$MODS/$(basename "$src")"
-        if [ -e "$dest" ] && [ ! -L "$dest" ]; then
-          die "$dest already exists and isn't a link; move it aside first"
-        fi
-        rm -f "$dest"
-        if [ "$copy" = 1 ]; then cp -R "$src" "$dest"; echo "copied  $dest"
-        else ln -s "$src" "$dest"; echo "linked  $dest -> $src"
-        fi
-        if command -v herdr-app >/dev/null; then herdr-app check "$dest" || true; fi
-      done
+    case " $ancestors " in *" $name "*) die "dependency cycle involving $name" ;; esac
+    ancestors="$ancestors $name"
+    if [ -f "$dir/keys.json" ] || [ -f "$dir/agy-hooks.json" ]; then
+      command -v jq >/dev/null || die "$name requires jq (brew install jq)"
     fi
+    if [ -f "$dir/agy-hooks.json" ]; then
+      existing=$(agy_hooks_read)
+      printf '%s\n' "$existing" | jq -e --arg m "/packages/$name/" \
+        --slurpfile add "$dir/agy-hooks.json" "$STRIP_AGY"'
+          strip_agy($m) | . as $kept | all($add[0] | keys[]; . as $key | $kept | has($key) | not)
+        ' >/dev/null || die "hook name already in use in $AGY_HOOKS"
+    fi
+    if [ -f "$dir/keys.json" ] && [ -f "$APP/keys.json" ]; then
+      jq -e 'type == "object"' "$APP/keys.json" >/dev/null || die "invalid keys.json"
+    fi
+    # Detect conflicts before installing dependencies or replacing links.
+    for src in "$dir"/mods/* "$dir"/layouts/*.json; do
+      [ -e "$src" ] || continue
+      dest="$APP/${src#"$dir"/}"
+      if [ -e "$dest" ] && [ ! -L "$dest" ]; then
+        die "$dest already exists and isn't a link; move it aside first"
+      fi
+    done
+    if [ -f "$dir/dependencies.txt" ]; then
+      while IFS= read -r dep || [ -n "$dep" ]; do
+        [ -n "$dep" ] || continue
+        depdir=$(pkg_dir "$dep")
+        for required in "$depdir"/mods/* "$depdir"/layouts/*.json; do
+          [ -e "$required" ] || continue
+          if [ ! -e "$APP/${required#"$depdir"/}" ]; then
+            install_one "$dep" </dev/null
+            break
+          fi
+        done
+      done < "$dir/dependencies.txt"
+    fi
+    for src in "$dir"/mods/* "$dir"/layouts/*.json; do
+      [ -e "$src" ] || continue
+      dest="$APP/${src#"$dir"/}"
+      mkdir -p "$(dirname "$dest")"
+      rm -f "$dest"
+      if [ "$copy" = 1 ]; then
+        cp -R "$src" "$dest"
+        mkdir -p "$STATE/$name"
+        touch "$STATE/$name/${src##*/}"
+        echo "copied  $dest"
+      else
+        rm -f "$STATE/$name/${src##*/}"
+        ln -s "$src" "$dest"
+        echo "linked  $dest -> $src"
+      fi
+      if [ -d "$src" ] && command -v herdr-app >/dev/null; then herdr-app check "$dest" || true; fi
+    done
+    migrate_keys "$name"
     add_keys "$name" "$dir"
     if [ -f "$dir/claude-hooks.json" ]; then hooks_install "$dir"; fi
     if [ -f "$dir/agy-hooks.json" ]; then agy_hooks_install "$dir"; fi
     if [ -f "$dir/codex-hooks.json" ]; then codex_hooks install "$dir"; fi
-  done
+)
+
+install_pkg() {
+  copy=$1; shift
+  ancestors=""
+  for name in "$@"; do install_one "$name"; done
 }
 
 remove_pkg() {
   for name in "$@"; do
-    dir=$(pkg_dir "$name")
-    if [ -d "$dir/mods" ]; then
-      for src in "$dir"/mods/*/; do
-        dest="$MODS/$(basename "$src")"
-        if [ -L "$dest" ]; then
-          case $(readlink "$dest") in
-            "$ROOT"/*) rm -f "$dest"; echo "removed $dest" ;;
-            *) echo "skipped $dest (links somewhere else)" >&2 ;;
-          esac
-        elif [ -d "$dest" ]; then rm -rf "$dest"; echo "removed $dest"
-        fi
-      done
+    # Older installations still point at the retired script after a pull.
+    if [ "$name" = tab-namer ]; then
+      hooks_remove "$ROOT/packages/$name"
+      codex_hooks remove "$ROOT/packages/$name"
+      agy_hooks_remove "$ROOT/packages/$name"
+      continue
     fi
-    remove_keys "$name" "$dir"
+    dir=$(pkg_dir "$name")
+    for src in "$dir"/layouts/*.json "$dir"/mods/*; do
+      [ -e "$src" ] || continue
+      dest="$APP/${src#"$dir"/}"
+      marker="$STATE/$name/${src##*/}"
+      if [ -L "$dest" ]; then
+        if [ "$(readlink "$dest")" != "$src" ]; then
+          echo "skipped $dest (links somewhere else)" >&2
+          continue
+        fi
+        rm -f "$dest"
+      elif [ -f "$marker" ]; then
+        rm -rf "$dest"
+      else
+        continue
+      fi
+      rm -f "$marker"
+      echo "removed $dest"
+    done
+    migrate_keys "$name"
+    if [ -f "$STATE/$name.keys.json" ]; then remove_keys "$name" "$dir"; fi
     if [ -f "$dir/claude-hooks.json" ]; then hooks_remove "$dir"; fi
     if [ -f "$dir/agy-hooks.json" ]; then agy_hooks_remove "$dir"; fi
     if [ -f "$dir/codex-hooks.json" ]; then codex_hooks remove "$dir"; fi
@@ -281,7 +351,7 @@ case $cmd in
     for a in "$@"; do
       case $a in --copy) copy=1 ;; -*) die "unknown flag $a" ;; *) names="$names $a" ;; esac
     done
-    [ -n "$names" ] || die "install what? (try ./cellar)"
+    [ -n "$names" ] || die "install what? (try ./herdr-modkit)"
     # shellcheck disable=SC2086
     install_pkg "$copy" $names ;;
   remove|rm)
