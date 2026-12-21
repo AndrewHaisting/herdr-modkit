@@ -28,4 +28,4 @@ Open Herdr once and make sure jq and Node.js 18+ are available. From the reposit
 ./herdr-modkit install agent-usage-gui
 ```
 
-Open **Agent Usage** from the command palette or press **Cmd+Shift+U**. The [Daily Driver](../daily-driver) layout also includes the quota sidebar.
+Open **Agent Usage** from the command palette or press **Cmd+Shift+U**. The [Daily Driver Layout](../daily-driver-layout) also includes the quota sidebar.

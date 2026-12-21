@@ -1,4 +1,4 @@
-# Daily Driver
+# Daily Driver Layout
 
 Build a desktop layout for switching between projects and their active agents. Use the current Herdr theme. The preview illustrates the arrangement with fictional sessions.
 

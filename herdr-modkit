@@ -322,11 +322,23 @@ remove_pkg() {
       agy_hooks_remove "$ROOT/packages/$name"
       continue
     fi
-    dir=$(pkg_dir "$name")
+    # The renamed layout keeps the same mods and shortcuts. Use its
+    # manifest to remove an older install, matching only the old paths.
+    if [ "$name" = daily-driver ]; then
+      dir=$(pkg_dir daily-driver-layout)
+    else
+      dir=$(pkg_dir "$name")
+    fi
     for src in "$dir"/layouts/*.json "$dir"/mods/*/; do
       src=${src%/}
       [ -e "$src" ] || continue
       dest="$APP/${src#"$dir"/}"
+      if [ "$name" = daily-driver ]; then
+        rel=${src#"$dir"/}
+        case "$rel" in layouts/daily-driver-layout.json) rel=layouts/daily-driver.json ;; esac
+        src="$ROOT/packages/$name/$rel"
+        dest="$APP/$rel"
+      fi
       marker="$STATE/$name/${src##*/}"
       # Quota Lab used to ship inside agent-usage-gui. Only remove that
       # checkout's old link or a copy tracked by the previous installer.
@@ -354,7 +366,7 @@ remove_pkg() {
     migrate_keys "$name"
     if [ -f "$STATE/$name.keys.json" ]; then remove_keys "$name" "$dir"; fi
     if [ -f "$dir/claude-hooks.json" ]; then hooks_remove "$dir"; fi
-    if [ -f "$dir/agy-hooks.json" ]; then agy_hooks_remove "$dir"; fi
+    if [ -f "$dir/agy-hooks.json" ]; then agy_hooks_remove "$ROOT/packages/$name"; fi
     if [ -f "$dir/codex-hooks.json" ]; then codex_hooks remove "$dir"; fi
   done
 }

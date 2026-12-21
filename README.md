@@ -6,11 +6,13 @@ Layouts, mods and agent hooks for [Herdr](https://herdr.dev).
 
 | Package | Stability | What it does |
 | --- | --- | --- |
-| [daily-driver](packages/daily-driver) | In Development | A full layout with agents grouped by space, Git worktrees, usage and project-root shells. |
+| [daily-driver-layout](packages/daily-driver-layout) | In Development | A full layout with agents grouped by space, Git worktrees, usage and project-root shells. |
 | [agent-usage-gui](packages/agent-usage-gui) | In Development | Track quotas, pace, tokens, projects, models, and activity across Claude Code, Codex, and Antigravity (`agy`), plus OpenCode session activity. |
 | [quota-lab](packages/quota-lab) | Experimental | Estimate remaining tokens and compare local usage from the command palette. |
 
 Quota Lab is opt-in. Run `./herdr-modkit install quota-lab` to add it, including Agent Usage if needed. If you previously installed the bundled version, run `./herdr-modkit remove quota-lab` after pulling, then reinstall it if you want to keep it.
+
+Upgrading from `daily-driver`? Switch to the main layout with `herdr-app do layout.switch --name main`, then run `./herdr-modkit remove daily-driver` before installing `daily-driver-layout`. Agent Usage stays installed.
 
 Retiring the old tab updater? Run `./herdr-modkit remove tab-namer` to unregister its Claude, Codex and Antigravity hooks, then restart those agents.
 
@@ -19,11 +21,11 @@ Retiring the old tab updater? Run `./herdr-modkit remove tab-namer` to unregiste
 ```sh
 git clone git@github.com:AndrewHaisting/herdr-modkit.git && cd herdr-modkit
 ./herdr-modkit                         # list packages
-./herdr-modkit install daily-driver    # includes agent-usage-gui
-herdr-app do layout.switch --name daily-driver
+./herdr-modkit install daily-driver-layout    # includes agent-usage-gui
+herdr-app do layout.switch --name daily-driver-layout
 ```
 
-Open Herdr once before installing. Daily Driver needs jq and Node.js 18+ on Herdr's PATH. Review [its shortcuts and Antigravity hook](packages/daily-driver) before installing. For the standalone usage panel, run `./herdr-modkit install agent-usage-gui`.
+Open Herdr once before installing. Daily Driver Layout needs jq and Node.js 18+ on Herdr's PATH. Review [its shortcuts and Antigravity hook](packages/daily-driver-layout) before installing. For the standalone usage panel, run `./herdr-modkit install agent-usage-gui`.
 
 - By default, layouts and mods are linked into `~/.config/herdr-app/`. Run `git pull --ff-only` to update linked files. Rerun install for new files, shortcuts or hook registrations.
 - Prefer a plain copy? Add `--copy`.
