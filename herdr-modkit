@@ -269,7 +269,7 @@ install_one() (
           strip_agy($m) | . as $kept | all($add[0] | keys[]; . as $key | $kept | has($key) | not)
         ' >/dev/null || die "hook name already in use in $AGY_HOOKS"
     fi
-    if [ -f "$dir/keys.json" ] && [ -f "$APP/keys.json" ]; then
+    if { [ -f "$dir/keys.json" ] || [ "$name" = daily-driver-layout ]; } && [ -f "$APP/keys.json" ]; then
       jq -e 'type == "object"' "$APP/keys.json" >/dev/null || die "invalid keys.json"
     fi
     if [ "$name" = daily-driver-hotkeys ]; then
@@ -324,6 +324,10 @@ install_one() (
     migrate_keys "$name"
     if [ "$name" = daily-driver-hotkeys ]; then
       restore_all_bundled_keys
+    fi
+    # Hotkeys require the layout mods and Agent Usage to be in place.
+    if [ "$name" = daily-driver-layout ]; then
+      install_one daily-driver-hotkeys
     fi
     add_keys "$name" "$dir"
     if [ -f "$dir/claude-hooks.json" ]; then hooks_install "$dir"; fi
@@ -388,7 +392,8 @@ remove_pkg() {
       echo "removed $dest"
     done
     case "$name" in
-      daily-driver|daily-driver-layout|agent-usage-gui) restore_bundled_keys "$name" ;;
+      daily-driver-layout) (remove_pkg daily-driver-hotkeys) ;;
+      daily-driver|agent-usage-gui) restore_bundled_keys "$name" ;;
       *)
         if [ "$name" = daily-driver-hotkeys ]; then restore_all_bundled_keys; fi
         migrate_keys "$name"

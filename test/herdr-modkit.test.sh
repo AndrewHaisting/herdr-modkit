@@ -106,7 +106,7 @@ mkdir -p "$fixture/packages/plain/mods/plain"
 cp "$ROOT/herdr-modkit" "$fixture/herdr-modkit"
 echo '{}' > "$fixture/packages/plain/mods/plain/mod.json"
 printf '# Plain\n\nTest mod.\n' > "$fixture/packages/plain/README.md"
-for package in daily-driver-layout agent-usage-gui; do
+for package in daily-driver-layout daily-driver-hotkeys agent-usage-gui; do
   ln -s "$ROOT/packages/$package" "$fixture/packages/$package"
 done
 

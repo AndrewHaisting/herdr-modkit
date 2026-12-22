@@ -8,6 +8,7 @@ A Herdr layout for managing agents, Git worktrees and terminals by project.
 
 - [Supported features](#supported-features)
 - [Setup](#setup)
+- [Supported hotkeys](#supported-hotkeys)
 - [Agent instructions](#agent-instructions)
 
 ## Supported features
@@ -29,7 +30,19 @@ On macOS, open Herdr once and make sure Git, jq and Node.js 18+ are available. F
 herdr-app do layout.switch --name daily-driver-layout
 ```
 
-The installer adds Agent Usage if needed and registers the Antigravity hook. For optional global shortcuts, install [Daily Driver Hotkeys](../daily-driver-hotkeys) separately.
+The installer adds Agent Usage if needed and registers the Antigravity hook.
+
+## Supported hotkeys
+
+Installing or reinstalling the layout also installs [Daily Driver Hotkeys](../daily-driver-hotkeys). These shortcuts replace existing bindings **across all Herdr layouts**.
+
+| Shortcut | Action |
+| --- | --- |
+| **Cmd+N** | Pick a folder for a new Herdr space. |
+| **Cmd+T** | Open a shell at the project root. |
+| **Cmd+Shift+U** | Open the Agent Usage dashboard. |
+
+To keep the layout without the shortcuts, run `./herdr-modkit remove daily-driver-hotkeys`. Removing either the shortcuts or the layout restores previous bindings and preserves any keys you rebound after installation.
 
 ## Agent instructions
 
