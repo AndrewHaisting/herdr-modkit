@@ -207,7 +207,7 @@ function recoverHelpers(all, list, ps, trees) {
   for (const a of list) {
     if (a.address.includes("/") || ctxKind(a) !== "codex") continue;
     const cwd = ps.find(p => p.terminal === a.address)?.cwd;
-    for (const path of new Set([cwd, trees[a.address]])) {
+    for (const path of new Set([cwd, trees[a.address]?.root])) {
       if (path) owners.set(path, owners.has(path) ? null : a.address);
     }
   }
@@ -233,6 +233,19 @@ function agentStatus(t, st) {
   if (st === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
   return div().size(7).mx(3).flex_none().rounded(4).bg(st === "done" ? (t.done ?? t.dim) : t.dim + "00");
 }
+function worktreeTip(git, cwd, evidence, useOverride, kind) {
+  const root = git?.top ?? (git === undefined ? "Checking…" : "Unknown");
+  const lines = [`Worktree: ${root}`];
+  if (!useOverride && cwd) lines.push("Source: Terminal working directory");
+  if (evidence) {
+    const provider = kind === "codex" ? "Codex session" : "Antigravity hook";
+    lines.push(useOverride ? `Source: ${provider}` : `${provider} candidate could not be verified: ${evidence.root}`);
+    if (evidence.path) lines.push(`${evidence.source}: ${evidence.path}`);
+  }
+  lines.push(`Terminal cwd: ${cwd || "Unavailable"}`);
+  return lines.join("\n");
+}
+
 // Keep raw thread IDs for session lookup, never as the provisional label.
 // This only filters native titles. Explicit tab and pane names still win.
 function codexPlaceholder(title) {
@@ -339,7 +352,7 @@ export default class Spaces extends View {
     this.at = {}; // space -> its where() at the last look
     this.watching = new Map(); // local repos' pending folder watches
     this.fetched = {}; // repo -> when its background fetch last started
-    this.cwdOverride = {}; // local terminal address -> worktree path (from agy hook)
+    this.cwdOverride = {}; // local terminal address -> worktree evidence (from agy hook)
     this.codexTrees = {};
     this.cwdSeen = new Set(); // terminal addresses checked for an override file
     this.cwdDir = `${home()}/.local/state/herdr-agent-cwd`;
@@ -479,7 +492,7 @@ export default class Spaces extends View {
             for (const { a, pid } of items) {
               if (!on && a.kind === "codex") {
                 const tree = trees.get(pid) || null;
-                if ((this.codexTrees[a.address] || null) !== tree) {
+                if (JSON.stringify(this.codexTrees[a.address] ?? null) !== JSON.stringify(tree)) {
                   this.codexTrees[a.address] = tree;
                   changed = true;
                 }
@@ -517,8 +530,15 @@ export default class Spaces extends View {
       await Promise.all(addrs.map(async (a) => {
         const safe = a.replace(/[^a-zA-Z0-9._-]/g, "_");
         const raw = await readTextFile(`${this.cwdDir}/${safe}`).catch(() => null);
-        const val = raw?.trim() || null;
-        if (val && this.cwdOverride[a] !== val) { this.cwdOverride[a] = val; changed = true; }
+        const root = raw?.trim();
+        let val = root ? { root } : null;
+        if (root) {
+          try {
+            const detail = JSON.parse(await readTextFile(`${this.cwdDir}-evidence/${safe}`));
+            if (detail.root === root) val = detail;
+          } catch {} // Older hooks only recorded the root.
+        }
+        if (val && JSON.stringify(this.cwdOverride[a]) !== JSON.stringify(val)) { this.cwdOverride[a] = val; changed = true; }
         else if (!val && a in this.cwdOverride) { delete this.cwdOverride[a]; changed = true; }
       }));
       if (changed) {
@@ -564,7 +584,7 @@ export default class Spaces extends View {
     for (const s of sp) at[s.id] = where(s, ps);
     const keys = new Set(Object.values(at).filter((k) => JSON.parse(k)[1]));
     const overrides = {};
-    for (const a of agents()) overrides[a.address] = this.agentTreePath(a);
+    for (const a of agents()) overrides[a.address] = this.agentTreeEvidence(a)?.root;
     for (const s of sp) for (const { key } of paneWheres(s, ps, overrides)) keys.add(key);
     for (const k of Object.keys(this.git)) if (!keys.has(k)) {
       delete this.git[k];
@@ -954,7 +974,7 @@ export default class Spaces extends View {
 
   // Agents and plain terminals grouped by space id, in pane order. A kept sub-agent
   // (one with a pane) shows under its parent, not again on its own.
-  agentTreePath(a) {
+  agentTreeEvidence(a) {
     const kind = ctxKind(a);
     if (kind === "codex") return this.codexTrees[a.address];
     if (kind === "agy") return this.cwdOverride[a.address];
@@ -988,9 +1008,11 @@ export default class Spaces extends View {
       const a = agentOfPane.get(p.pane);
       if (a) {
         placed.add(a.address);
-        const ov = this.agentTreePath(a);
-        const ovKey = ov ? keyOf(a.space, ov) : null;
-        a.gitKey = ovKey && this.git[ovKey] !== null ? ovKey : keyOf(a.space, p.cwd);
+        const evidence = this.agentTreeEvidence(a);
+        const ovKey = evidence?.root && keyOf(a.space, evidence.root);
+        const useOverride = ovKey && this.git[ovKey] !== null;
+        a.gitKey = useOverride ? ovKey : keyOf(a.space, p.cwd);
+        a.worktreeTip = worktreeTip(a.gitKey ? this.git[a.gitKey] : null, p.cwd, evidence, useOverride, ctxKind(a));
         a.label = agentLabel(a, tabs.get(a.tab), perTab.get(a.tab) > 1);
         add(a.space, a);
         continue;
@@ -1126,6 +1148,7 @@ export default class Spaces extends View {
       .cursor_pointer()
       .when(sel, (s) => s.bg(t.selected))
       .when(!sel, (s) => s.hover((x) => x.bg(t.hover)))
+      .tooltip(a.worktreeTip ?? "Worktree unknown · Terminal cwd unavailable")
       .on_click(() => run("pane.focus", { pane: a.pane }))
       // The icon sits in a fixed-width slot so context gauges and titles line up
       // across rows with and without branch info.

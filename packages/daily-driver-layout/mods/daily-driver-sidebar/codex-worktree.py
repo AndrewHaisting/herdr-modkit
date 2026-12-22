@@ -12,7 +12,7 @@ def targets(item, base):
         return
     if item.get("type") == "FileChange":
         for path in item["changes"]:
-            yield os.path.join(base, path), True
+            yield os.path.join(base, path), "File edit"
     elif item.get("type") == "CommandExecution":
         cwd = item.get("cwd") or base
         if cwd.startswith("file://"):
@@ -25,17 +25,19 @@ def targets(item, base):
             words = list(lexer)
         except ValueError:
             words = []
+        source = "Command directory"
         paths = []
         for i, word in enumerate(words[:-1]):
             if i and words[i-1] not in (";", "&&", "||", "|"):
                 continue
             if word == "cd":
+                source = "cd"
                 cwd = os.path.join(cwd, os.path.expanduser(words[i+1]))
             elif word == "git" and words[i+1] == "-C" and i+2 < len(words):
                 paths.append(os.path.join(cwd, os.path.expanduser(words[i+2])))
         for path in reversed(paths):
-            yield path, False
-        yield cwd, False
+            yield path, "git -C"
+        yield cwd, source
 
 
 def resolve(log):
@@ -66,12 +68,12 @@ def resolve(log):
         payload = event.get("payload", {})
         if event.get("type") != "event_msg" or payload.get("type") != "item_completed":
             continue
-        for path, edit in targets(payload.get("item", {}), base):
+        for path, source in targets(payload.get("item", {}), base):
             tree = root(path)
             if tree and tree != home:
-                return tree if os.path.isfile(os.path.join(tree, ".git")) else None
+                return {"root": tree, "source": source, "path": path} if os.path.isfile(os.path.join(tree, ".git")) else None
             # Root-level checks are common between worktree edits.
-            if edit and tree == home:
+            if source == "File edit" and tree == home:
                 return None
     return None
 
