@@ -20,6 +20,9 @@ STATE_DIR="${XDG_STATE_HOME:-$HOME/.local/state}/herdr-agent-cwd"
 SAFE_ID="${HC_TERMINAL_ID//[^a-zA-Z0-9._-]/_}"
 STATE_FILE="$STATE_DIR/$SAFE_ID"
 
+# Keep the path-only file compatible with agent-usage-gui.
+DETAIL_DIR="${STATE_DIR}-evidence"
+DETAIL_FILE="$DETAIL_DIR/$SAFE_ID"
 input=$(cat)
 
 extract_cmd_paths() {
@@ -83,7 +86,7 @@ run() {
 
   # Fresh session in this terminal: clear any stale worktree from a prior run.
   if [ "$event" = "SessionStart" ]; then
-    rm -f "$STATE_FILE"
+    rm -f "$STATE_FILE" "$DETAIL_FILE"
     return
   fi
 
@@ -92,7 +95,7 @@ run() {
     local prev
     prev=$(cat "$STATE_FILE" 2>/dev/null || true)
     if [ -n "$prev" ] && [ ! -d "$prev" ]; then
-      rm -f "$STATE_FILE"
+      rm -f "$STATE_FILE" "$DETAIL_FILE"
     fi
   fi
 
@@ -154,6 +157,13 @@ run() {
       continue
     fi
     local tmp="$STATE_FILE.tmp.$$"
+    local detail_tmp="$DETAIL_FILE.tmp.$$"
+    if mkdir -p "$DETAIL_DIR" && jq -cn --arg root "$top" --arg source "$tool_name" --arg path "$cand" \
+        '{root:$root,source:$source,path:$path}' >"$detail_tmp"; then
+      mv -f "$detail_tmp" "$DETAIL_FILE"
+    else
+      rm -f "$detail_tmp" "$DETAIL_FILE"
+    fi
     printf '%s\n' "$top" >"$tmp" && mv -f "$tmp" "$STATE_FILE"
     return
   done

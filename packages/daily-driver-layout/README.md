@@ -2,6 +2,8 @@
 
 A Herdr layout for managing agents, Git worktrees and terminals by project.
 
+Hover over an agent in the expanded sidebar to see its Git worktree and terminal working directory. For local Codex and Antigravity agents, the tooltip also shows the file or command path that pointed to a linked worktree when available. If Git cannot verify that path, the sidebar falls back to the terminal directory.
+
 **In Development**
 
 ## Table of contents
