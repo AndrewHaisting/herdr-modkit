@@ -1,19 +1,21 @@
-// Daily Driver sidebar: spaces (from spaces-worktrees) with each space's agents, and
-// their sub-agents, listed right under it.
+// Daily Driver sidebar: the directories things are running in, with the agents (and their
+// sub-agents) and terminals in each listed right under it.
 //
-// Workspace spaces: stable colored avatars, worktrees under their checkout,
-// and under each space, the git worktrees its terminals are in right now (so
-// worktrees an agent made and moved into show up without a space of their own).
-// grouped by machine when more than one is known. After a space's name, only
-// "main is N behind origin" when local main lags origin's (fetched every 5 minutes);
-// under each agent, its branch and drift from local main. Agent state lives in the agents list, not here. Click to
-// fold or open it, right-click for its menu, drag to reorder.
+// Rows come from live folders, not from Herdr's spaces: a terminal that changes directory
+// moves under the one it's now in, and a directory goes when nothing runs there. Inside Git
+// a row is the checkout, so a subfolder stays under its repo; worktrees sit under their main
+// checkout. The terminals' real spaces and tabs don't change (see directories.js).
+// Grouped by machine when more than one is known. After a directory's name, its branch and
+// "N behind origin" when local main lags origin's (fetched every 5 minutes); under each
+// agent, its branch and drift from local main. Click to fold or open a directory, drag to
+// reorder, right-click for its space's menu when it is exactly one space.
 
 import { View, div, svg, image, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { home, checking, readTextFile, spaces, machines, panes, agents, terminals, focused, setAgentOrder, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
+import { base, folderLabel, groupByDirectory, keepOrder, moveTo, nestWorktrees, placeKey, reportedRoots } from "./directories.js";
 
-// + buttons: this computer asks for the space's folder (mods/daily-driver-new-space); other machines as before.
+// + buttons: this computer asks for a folder (mods/daily-driver-new-space); other machines as before.
 const newSpace = (m) => m ? run("space.new", { machine: m }) : openOverlay({ mod: "daily-driver-new-space", kind: "dialog", width: 260, height: 56, props: { local: true } });
 
 // Text scale for the whole sidebar: bump this to make everything bigger or smaller.
@@ -277,35 +279,37 @@ function find(node, id) {
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
-// Where a space is now: its first terminal's live folder, else where it was made.
-// `ps`: panes(), read once by the caller (each read copies every pane).
-function place(s, ps) {
-  const tabs = new Set((s.tabs ?? []).map((c) => c.id));
-  return ps.find((p) => tabs.has(p.tab) && p.cwd)?.cwd || s.folder;
-}
 const rowHeight = ({ tree }) => (tree ? 28 : 30);
 const RAIL_CELL = 32;
-// A space's name and its git tail never shrink below this, so a short one ("api")
+// A directory's name and its git tail never shrink below this, so a short one ("api")
 // stays readable instead of turning into an ellipsis next to a long branch.
 const SIDE_MIN = 48;
 const railCell = (el) => h_flex().flex_none().justify_center().child(el);
-const where = (s, ps) => JSON.stringify([s.machine ?? null, place(s, ps)]);
-// Every place a space's terminals are in now, keyed like where().
-function paneWheres(s, ps, overrides) {
-  const tabs = new Set((s.tabs ?? []).map((c) => c.id));
+// Every place terminals and agents are in now: [{ id, key }], key being a placeKey. `id` is
+// the terminal, so a move is noticed; `root` marks a worktree an agent reported.
+function livePlaces(sp, ps, list, evidence) {
   const out = [];
+  const spaceOf = new Map(sp.flatMap((s) => (s.tabs ?? []).map((c) => [c.id, s])));
+  const seen = new Set();
   for (const p of ps) {
-    if (!tabs.has(p.tab) || !p.terminal) continue;
-    if (p.cwd) out.push({ p, key: JSON.stringify([s.machine ?? null, p.cwd]) });
-    const ov = !s.machine ? overrides?.[p.terminal] : null;
-    if (ov && ov !== p.cwd) out.push({ p, key: JSON.stringify([null, ov]) });
+    const s = spaceOf.get(p.tab);
+    if (!s || !p.terminal) continue;
+    seen.add(p.terminal);
+    out.push({ id: p.terminal, pane: p.pane, key: placeKey(s.machine, p.cwd || s.folder) });
   }
+  const spaceById = new Map(sp.map((s) => [s.id, s]));
+  const cwds = list.some((a) => !seen.has(a.address)) ? new Map(terminals().map((k) => [k.address, k.cwd])) : null;
+  for (const a of list) {
+    const s = spaceById.get(a.space);
+    if (!s) continue;
+    if (!seen.has(a.address)) out.push({ id: a.address, pane: a.pane, key: placeKey(s.machine, cwds.get(a.address) || s.folder) });
+    const root = evidence(a)?.root;
+    if (root) out.push({ id: `${a.address} root`, pane: a.pane, key: placeKey(s.machine, root) });
+  }
+  // A space with nothing to list is shown at its folder.
+  for (const s of sp) out.push({ id: `${s.id} folder`, pane: null, key: placeKey(s.machine, s.folder) });
   return out;
 }
-// Most urgent first, as SpaceInfo.status ranks them.
-const URGENCY = ["blocked", "done", "working", "idle"];
-const urgent = (a, b) => (!a ? b : !b ? a : URGENCY.indexOf(a) <= URGENCY.indexOf(b) ? a : b);
-const base = (path) => path.replace(/\/+$/, "").split("/").pop();
 // A repo's name from its git folder: the folder holding .git, a bare repo's own
 // name, or the folder holding a hidden bare repo (<project>/.bare).
 const repoName = (common) => {
@@ -343,34 +347,43 @@ export function tone(t, status) {
 
 export default class Spaces extends View {
   init(_props, cx) {
-    this.git = {}; // where() -> { name, branch, repo, linked, top, base, mainBehind, drift }, null: not a repo
-    this.checked = {}; // where() -> when it was last looked at
-    this.unsure = new Set(); // where()s git couldn't answer for (a machine away)
-    this.pending = new Set(); // where()s to look at next
+    this.git = {}; // placeKey -> { name, branch, repo, linked, top, base, mainBehind, drift }, null: not a repo
+    this.checked = {}; // placeKey -> when it was last looked at
+    this.unsure = new Set(); // placeKeys git couldn't answer for (a machine away)
+    this.pending = new Set(); // placeKeys to look at next
     this.busy = {}; // pane -> an agent working or a program in front of its shell
     this.ready = {}; // machine -> its layout was readable at the last look
-    this.at = {}; // space -> its where() at the last look
+    this.at = {}; // terminal -> its placeKey at the last look
     this.watching = new Map(); // local repos' pending folder watches
     this.fetched = {}; // repo -> when its background fetch last started
     this.cwdOverride = {}; // local terminal address -> worktree evidence (from agy hook)
     this.codexTrees = {};
     this.cwdSeen = new Set(); // terminal addresses checked for an override file
     this.cwdDir = `${home()}/.local/state/herdr-agent-cwd`;
-    // Spaces made while this runs wait (at most a moment) for their git, so a
-    // worktree appears under its repo instead of jumping there.
-    this.shown = new Set(spaces().map((s) => s.id));
-    this.born = {};
+    // New terminals wait (at most a moment) for their git, so one in a subfolder
+    // or worktree appears in its place instead of jumping there.
+    this.born = {}; // address -> when it was first held back
+    this.placed = new Map(); // address -> the directory it was last drawn in
+    this.heldOn = new Set(); // machines with terminals held back right now
+    this.rowIds = []; // directories as drawn, top to bottom
+    this.published = null;
+    // Directory order set by dragging. Directories found since follow, in space order.
+    this.dirOrder = [];
+    try {
+      const saved = JSON.parse(localStorage.getItem("directories.order") ?? "[]");
+      if (Array.isArray(saved)) this.dirOrder = saved.filter((id) => typeof id === "string");
+    } catch {}
     this.pressed = null;
     this.over = null;
     this.agFolded = new Set(); // agents whose sub-agents are folded away
-    try { this.spFolded = new Set(JSON.parse(localStorage.getItem("spaces.folded") ?? "[]")); } catch { this.spFolded = new Set(); }
-    // Agent/terminal order within each space, set by dragging: space id -> [address, ...].
+    try { this.dirFolded = new Set(JSON.parse(localStorage.getItem("directories.folded") ?? "[]")); } catch { this.dirFolded = new Set(); }
+    // Agent/terminal order within each directory, set by dragging: directory id -> [address, ...].
     try {
       this.agOrder = JSON.parse(localStorage.getItem("agents.order") ?? "{}");
       if (!this.agOrder || typeof this.agOrder !== "object" || Array.isArray(this.agOrder)) this.agOrder = {};
     } catch { this.agOrder = {}; }
-    this.agShown = new Map(); // space id -> its top-level agent/terminal addresses, as drawn
-    this.agPressed = null; // { space, address } of the agent row being dragged
+    this.agShown = new Map(); // directory id -> its top-level agent/terminal addresses, as drawn
+    this.agPressed = null; // { dir, address } of the agent row being dragged
     this.agOver = null; // address of the agent row it would land on
     if (!checking()) cx.timer.every(30000, (cx) => cx.notify()); // keeps the "5m" ages fresh
     this.ctx = {}; // agent address -> tokens in its context window
@@ -380,8 +393,8 @@ export default class Spaces extends View {
       this.refreshContext(cx);
       cx.timer.every(2000, (cx) => this.refreshContext(cx));
     }
-    this.scroll = ScrollHandle.new(); // the list's position: the active space is brought into view through it
-    this.activeAt = -1; // the active space's place among the list's children (headers and rows), -1 when not drawn
+    this.scroll = ScrollHandle.new(); // the list's position: the active directory is brought into view through it
+    this.activeAt = -1; // the active directory's place among the list's children (headers and rows), -1 when not drawn
     this.machines = [];
     try {
       this.reconnecting = JSON.parse(localStorage.getItem("machines.reconnecting") ?? "{}");
@@ -569,23 +582,24 @@ export default class Spaces extends View {
     if (!checking() && ps.some((p) => p.terminal && !p.terminal.includes("/") && !this.cwdSeen.has(p.terminal))) {
       this.loadOverrides(cx);
     }
-    for (const s of sp) if (!this.shown.has(s.id)) this.born[s.id] ??= now;
     const due = this.due(now, sp, ps);
     if (due.size) this.refreshGit(due, cx);
-    if (sp.some((s) => !this.shown.has(s.id)) || this.orderingDue(now)) cx.notify();
+    if (this.heldOn.size) cx.notify();
   }
 
-  // Places whose git could have changed: new ones (a new space, a cd), where a
+  // Places whose git could have changed: new ones (a new terminal, a cd), where a
   // command or an agent's turn just ended (a checkout, a commit, edits), those on
   // a machine that is back, and repos in view whose fallback is due.
   due(now, sp, ps) {
     // Moved there: what it knew of that place may be old.
     const at = {};
-    for (const s of sp) at[s.id] = where(s, ps);
-    const keys = new Set(Object.values(at).filter((k) => JSON.parse(k)[1]));
-    const overrides = {};
-    for (const a of agents()) overrides[a.address] = this.agentTreeEvidence(a)?.root;
-    for (const s of sp) for (const { key } of paneWheres(s, ps, overrides)) keys.add(key);
+    const inPane = {};
+    for (const { id, pane, key } of livePlaces(sp, ps, agents(), (a) => this.agentTreeEvidence(a))) {
+      if (!JSON.parse(key)[1]) continue;
+      at[id] = key;
+      if (pane) (inPane[pane] ??= []).push(key);
+    }
+    const keys = new Set(Object.values(at));
     for (const k of Object.keys(this.git)) if (!keys.has(k)) {
       delete this.git[k];
       delete this.checked[k];
@@ -597,15 +611,13 @@ export default class Spaces extends View {
       pending.cancel();
     }
     const due = new Set([...keys].filter((k) => !(k in this.git)));
-    for (const [id, k] of Object.entries(at)) if (this.at[id] && this.at[id] !== k && keys.has(k)) due.add(k);
+    for (const [id, k] of Object.entries(at)) if (this.at[id] && this.at[id] !== k) due.add(k);
     this.at = at;
-    const spaceOf = {};
-    for (const s of sp) for (const t of s.tabs ?? []) spaceOf[t.id] = s;
     const busy = {};
     for (const p of ps) {
-      if (!p.terminal || !spaceOf[p.tab]) continue;
+      if (!inPane[p.pane]) continue;
       busy[p.pane] = p.status === "working" || !(p.program?.shell || p.program?.agent);
-      if (this.busy[p.pane] && !busy[p.pane]) this.sameRepo(at[spaceOf[p.tab].id], keys).forEach((k) => due.add(k));
+      if (this.busy[p.pane] && !busy[p.pane]) for (const key of inPane[p.pane]) this.sameRepo(key, keys).forEach((k) => due.add(k));
     }
     this.busy = busy;
     for (const m of machines()) {
@@ -811,76 +823,69 @@ export default class Spaces extends View {
     });
   }
 
+  // Its space's menu, unless closing that space would end terminals drawn elsewhere.
   menu(w) {
+    if (!w.whole) return;
     // A popup is as tall as its items; height is only the most.
-    openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.id } } });
+    openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.whole } } });
   }
 
-  orderingDue(now) {
-    return this.ordering && now - this.ordering.at >= 1000
-      && this.ordering.machines.every(name => machines().some(m => m.name === name && m.layout === "ready"));
-  }
-
-  // Spaces in order, each worktree space moved under its main checkout's.
+  // Directories in order, each worktree under its main checkout's.
   ordered() {
-    const sp = spaces(), ps = panes();
-    const ready = (w) => this.shown.has(w.id) || where(w, ps) in this.git || Date.now() - (this.born[w.id] ??= Date.now()) > 1500;
-    for (const w of sp) if (!this.shown.has(w.id) && ready(w)) this.shown.add(w.id);
-    const list = sp.map((w, i) => {
-      const cwd = place(w, ps);
-      return { w, i, cwd, g: this.git[JSON.stringify([w.machine ?? null, cwd])] ?? null };
+    const { items, kept } = this.running();
+    const now = Date.now();
+    const { dirs, placed, held } = groupByDirectory({
+      spaces: spaces(), items, kept, git: this.git, before: this.placed,
+      overdue: (address) => now - (this.born[address] ??= now) > 1500,
     });
-    const mains = new Set(list.filter((r) => r.g && !r.g.linked).map((r) => r.g.repo));
-    const nested = (r) => r.g?.linked && mains.has(r.g.repo);
-    const out = [];
-    const placed = new Set(); // repos whose worktrees are listed (under the first of its spaces)
-    for (const r of list) {
-      if (nested(r)) continue;
-      out.push({ ...r, tree: null });
-      if (!r.g || r.g.linked || placed.has(r.g.repo)) continue;
-      placed.add(r.g.repo);
-      const kids = list.filter((k) => nested(k) && k.g.repo === r.g.repo);
-      kids.forEach((k, n) => out.push({ ...k, tree: n === kids.length - 1 ? "└─" : "├─" }));
-    }
-    // Simulate the batch so later indexes include earlier moves. An attempted
-    // write can lose a sync conflict: allow the echo to settle before retrying.
-    const order = sp.map(w => w.id);
-    const target = out.map(r => r.w.id);
-    const key = JSON.stringify([order, target, machines()]);
-    if (order.every((id, i) => id === target[i])) {
-      this.ordering = null;
-    } else if (this.ordering?.key !== key || this.orderingDue(Date.now())) {
-      const moved = new Set();
-      this.ordering = { key, at: Date.now(), machines: [] };
-      for (let i = 0; i < out.length; i++) {
-        const from = order.indexOf(out[i].w.id);
-        if (from === i) continue;
-        run("space.move", { id: out[i].w.id, index: i + 1 });
-        moved.add(out[i].w.machine ?? null);
-        order.splice(i, 0, order.splice(from, 1)[0]);
-      }
-      this.ordering.machines = [...moved];
-    }
-    return out.filter(r => this.shown.has(r.w.id));
+    this.placed = placed;
+    for (const address of Object.keys(this.born)) if (!held.some((i) => i.address === address)) delete this.born[address];
+    const machineOf = new Map(spaces().map((s) => [s.id, s.machine ?? null]));
+    this.heldOn = new Set(held.map((i) => machineOf.get(i.space)));
+    this.dirOrder = keepOrder(this.dirOrder, dirs.map((d) => d.id));
+    this.markActive(dirs);
+    const rows = nestWorktrees(dirs, this.dirOrder).map(({ d, tree }, i) => ({ w: d, i, g: d.g, tree }));
+    this.rowIds = rows.map((r) => r.w.id);
+    this.publish(dirs);
+    return rows;
+  }
+
+  // The active directory holds the focused terminal, else something in the shown tab, else the shown space.
+  markActive(dirs) {
+    const f = this.focusNow;
+    const s = spaces().find((x) => x.active);
+    const has = (test) => dirs.find((d) => d.items.some(test));
+    const active = (f && has((i) => (f.pane ? i.pane === f.pane : i.address === f.terminal)))
+      ?? (f && has((i) => i.tab === f.tab)) ?? (s && dirs.find((d) => d.spaces.has(s.id)));
+    if (active) active.active = true;
+    this.activeId = active?.id;
+  }
+
+  // Worktrees agents reported, for daily-driver-root-shell: a terminal's folder doesn't say.
+  publish(dirs) {
+    if (checking()) return;
+    const roots = reportedRoots(dirs);
+    const next = JSON.stringify(roots);
+    if (next === this.published) return;
+    this.published = next;
+    setShared("daily-driver.agent-directories", roots);
   }
 
   // The rows, under a header per machine once one isn't this computer.
   grouped(t, collapsed) {
-    const spaceRows = this.ordered();
-    const ps = panes();
-    const ag = this.agentsBySpace(collapsed);
+    const dirRows = this.ordered();
     // agent.next / agent.prev / agent.select follow the sidebar's order.
-    const order = spaceRows.flatMap((r) => (ag.get(r.w.id) ?? []).filter((a) => !a.shell).map((a) => a.address));
+    const order = dirRows.flatMap((r) => this.arranged(r.w).filter((a) => !a.shell).map((a) => a.address));
     setAgentOrder(order);
-    // One entry per space; what sits under it travels with it (see spaceBlock).
-    const rows = collapsed ? spaceRows : spaceRows.map((r) => {
-      r.children = this.agentEntries(r, ag);
+    // One entry per directory; what sits under it travels with it (see dirBlock).
+    const rows = collapsed ? dirRows : dirRows.map((r) => {
+      r.children = this.agentEntries(r);
       // How many things are tucked under it, for the fold control.
       r.kids = r.children.filter((k) => !k.sub).length;
       return r;
     });
-    const draw = (r) => (collapsed ? this.compact(r, t) : this.spaceBlock(r, t));
-    // Where the active space's row lands among the children this returns: the list scrolls by its direct
+    const draw = (r) => (collapsed ? this.compact(r, t) : this.dirBlock(r, t));
+    // Where the active directory's row lands among the children this returns: the list scrolls by its direct
     // children, and machine headers, login notes and loading rows count too.
     this.activeAt = -1;
     let before = 0;
@@ -888,7 +893,7 @@ export default class Spaces extends View {
     const loading = m => {
       const layout = machines().find(k => k.name === m)?.layout;
       return layout === "loading" || (!layout && this.machines.some(k => k.name === m && k.state === "connected"))
-        || spaces().some(s => (s.machine ?? null) === m && !this.shown.has(s.id));
+        || this.heldOn.has(m);
     };
     const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(12 * FS).text_color(t.dim).child(collapsed ? "…" : "Loading…");
     if (!remote.length) {
@@ -937,10 +942,10 @@ export default class Spaces extends View {
       const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().rounded(7)
         .text_size(12 * FS).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
         .on_click(() => newSpace(m))
-        .when(collapsed, el => el.w(RAIL_CELL).rounded(6).justify_center().tooltip(`New space on ${m ?? "this computer"}`)
+        .when(collapsed, el => el.w(RAIL_CELL).rounded(6).justify_center().tooltip(`Open directory on ${m ?? "this computer"}`)
           .child(h_flex().size(18).rounded(5).border_1().border_color(t.dim).items_center().justify_center()
             .child(svg("mods/workspace-chrome/plus.svg").size(10))))
-        .when(!collapsed, el => el.child(svg("mods/workspace-chrome/plus.svg").size(12)).child("New space there"));
+        .when(!collapsed, el => el.child(svg("mods/workspace-chrome/plus.svg").size(12)).child("Open directory there"));
       if (!collapsed && rebuilt) { before += 1; return [head]; }
       const cell = collapsed ? railCell : (el) => el;
       const guidance = !collapsed && login ? [v_flex().px(8).pb(6).gap(3).flex_none()
@@ -959,8 +964,8 @@ export default class Spaces extends View {
     });
   }
 
-  // After a checkout's name, only when local main has fallen behind origin's:
-  // "3 behind origin". Worktree rows leave it to their checkout's row.
+  // After a checkout's name: its branch, and "3 behind origin" when local main has fallen
+  // behind origin's. Worktree rows leave that to their checkout's row.
   gitTail(g, tree, t) {
     const n = !tree && g.base ? g.mainBehind : 0;
     return h_flex()
@@ -968,12 +973,12 @@ export default class Spaces extends View {
       .min_w(0)
       .justify_end()
       .text_size(11.5 * FS)
-      .text_color(t.ansi3)
-      .when(n > 0, (el) => el.child(div().min_w(0).truncate().child(`${n} behind origin`)));
+      .gap(6)
+      .when(Boolean(g.branch), (el) => el.child(div().min_w(0).truncate().text_color(t.dim).tooltip(g.branch).child(g.branch)))
+      .when(n > 0, (el) => el.child(div().flex_none().text_color(t.ansi3).tooltip(`${n} behind origin`).child(`${n} behind`)));
   }
 
-  // Agents and plain terminals grouped by space id, in pane order. A kept sub-agent
-  // (one with a pane) shows under its parent, not again on its own.
+  // The worktree an agent says it's in, when its provider tells.
   agentTreeEvidence(a) {
     const kind = ctxKind(a);
     if (kind === "codex") return this.codexTrees[a.address];
@@ -981,30 +986,43 @@ export default class Spaces extends View {
     return null;
   }
 
-  agentsBySpace(collapsed) {
+  // Agents and plain terminals in pane order, each with the place it's in. A kept sub-agent
+  // (one with a pane) shows under its parent, not again on its own: `kept` lists those.
+  running() {
     const list = agents();
     this.listed = new Map(list.map((a) => [a.address, a.status]));
-    const ps = collapsed ? [] : panes();
-    this.allTerms = collapsed ? [] : recoverHelpers(terminals(), list, ps, this.codexTrees);
+    const ps = panes();
+    this.allTerms = recoverHelpers(terminals(), list, ps, this.codexTrees);
     this.focusNow = focused();
     this.shownAgent = this.focusNow?.agent;
-    const nested = new Set(collapsed ? [] : list.flatMap((a) => agentTree(this.allTerms, a.address).map((s) => s.t.address)));
+    const rootOf = new Map(); // sub-agent -> the listed agent it's drawn under
+    for (const a of list) for (const s of agentTree(this.allTerms, a.address)) rootOf.set(s.t.address, a.address);
+    for (const [k, root] of rootOf) {
+      let top = root;
+      for (const seen = new Set([k]); rootOf.has(top) && !seen.has(top); top = rootOf.get(top)) seen.add(top);
+      rootOf.set(k, top);
+    }
+    const nested = rootOf;
+    const cwds = new Map(this.allTerms.map((k) => [k.address, k.cwd]));
+    const folderOf = new Map(spaces().map((s) => [s.id, s.folder]));
     const tabs = new Map(spaces().flatMap((s) => s.tabs ?? []).map((tab) => [tab.id, tab]));
     const perTab = new Map();
     for (const a of list) perTab.set(a.tab, (perTab.get(a.tab) ?? 0) + 1);
     const machineOf = new Map(spaces().map((s) => [s.id, s.machine ?? null]));
     const spaceOfTab = new Map(spaces().flatMap((s) => (s.tabs ?? []).map((tab) => [tab.id, s.id])));
     const agentOfPane = new Map(list.map((a) => [a.pane, a]));
-    const keyOf = (space, cwd) => (cwd ? JSON.stringify([machineOf.get(space) ?? null, cwd]) : null);
-    const by = new Map();
-    const add = (space, item) => {
-      if (!by.has(space)) by.set(space, []);
-      by.get(space).push(item);
-    };
+    const keyOf = (space, cwd) => (cwd ? placeKey(machineOf.get(space), cwd) : null);
+    const placeOf = (space, cwd) => placeKey(machineOf.get(space), cwd || folderOf.get(space));
+    const items = [];
+    const kept = [];
     const placed = new Set();
     // Pane order, so agents and plain terminals sit in the order their tabs and splits do.
     for (const p of ps) {
-      if (!p.terminal || nested.has(p.terminal)) continue;
+      if (!p.terminal) continue;
+      if (nested.has(p.terminal)) {
+        if (spaceOfTab.has(p.tab)) kept.push({ space: spaceOfTab.get(p.tab), root: nested.get(p.terminal) });
+        continue;
+      }
       const a = agentOfPane.get(p.pane);
       if (a) {
         placed.add(a.address);
@@ -1014,50 +1032,51 @@ export default class Spaces extends View {
         a.gitKey = useOverride ? ovKey : keyOf(a.space, p.cwd);
         a.worktreeTip = worktreeTip(a.gitKey ? this.git[a.gitKey] : null, p.cwd, evidence, useOverride, ctxKind(a));
         a.label = agentLabel(a, tabs.get(a.tab), perTab.get(a.tab) > 1);
-        add(a.space, a);
+        a.cwd = p.cwd;
+        a.reported = Boolean(useOverride);
+        a.place = a.gitKey ?? placeOf(a.space, p.cwd);
+        items.push(a);
         continue;
       }
       const space = spaceOfTab.get(p.tab);
       if (!space) continue;
-      // A plain shell is just "Terminal"; a program in front (nvim, htop) keeps its name and branch line.
+      // A plain shell is called by its folder; a program in front (nvim, htop) keeps its name.
       const plain = Boolean(p.program?.shell);
-      const label = p.name || (plain ? "Terminal" : p.program?.name || p.title);
-      add(space, { shell: true, pane: p.pane, address: p.terminal, program: p.program, focused: p.focused, label, gitKey: plain ? null : keyOf(space, p.cwd) });
+      const label = p.name || (plain ? (p.cwd ? folderLabel(p.cwd, machineOf.get(space) ? null : home()) : "Terminal") : p.program?.name || p.title);
+      items.push({ shell: true, space, tab: p.tab, pane: p.pane, address: p.terminal, program: p.program, focused: p.focused, label, cwd: p.cwd, status: null, place: placeOf(space, p.cwd) });
     }
-    // Agents panes() didn't place (and every agent on the rail, which only needs the order).
+    // Agents panes() didn't place.
     for (const a of list) {
       if (placed.has(a.address) || nested.has(a.address)) continue;
       a.label = agentLabel(a, tabs.get(a.tab), perTab.get(a.tab) > 1);
-      add(a.space, a);
+      a.place = placeOf(a.space, cwds.get(a.address));
+      items.push(a);
     }
-    // The order dragged into place; ones not placed yet (new agents) follow in pane order.
-    for (const [space, items] of by) {
-      const saved = this.agOrder[space];
-      if (!Array.isArray(saved) || !saved.length) continue;
-      const rank = new Map(saved.map((addr, i) => [addr, i]));
-      const at = (x) => (rank.has(x.address) ? rank.get(x.address) : saved.length);
-      items.sort((x, y) => at(x) - at(y));
-    }
-    return by;
+    return { items, kept };
   }
 
-  // Moves agent/terminal `from` to where `to` is, within one space, and remembers it.
-  dropAgent(space, from, to) {
-    const list = [...(this.agShown.get(space) ?? [])];
-    const fi = list.indexOf(from), ti = list.indexOf(to);
-    if (fi < 0 || ti < 0 || fi === ti) return;
-    list.splice(ti, 0, list.splice(fi, 1)[0]);
-    this.agOrder[space] = list;
-    const ids = new Set(spaces().map((s) => s.id));
+  // A directory's items in the order dragged into place; new ones follow in pane order.
+  arranged(d) {
+    const saved = this.agOrder[d.id];
+    if (!Array.isArray(saved) || !saved.length) return d.items;
+    const rank = new Map(saved.map((addr, i) => [addr, i]));
+    const at = (x) => rank.get(x.address) ?? saved.length;
+    return [...d.items].sort((x, y) => at(x) - at(y));
+  }
+
+  // Moves agent/terminal `from` to where `to` is, within one directory, and remembers it.
+  dropAgent(dir, from, to) {
+    this.agOrder[dir] = moveTo(this.agShown.get(dir) ?? [], from, to);
+    const ids = new Set(this.rowIds);
     for (const id of Object.keys(this.agOrder)) if (!ids.has(id)) delete this.agOrder[id];
     localStorage.setItem("agents.order", JSON.stringify(this.agOrder));
   }
 
-  // Drag handling and the drop line for an agent or terminal row under space `w`.
+  // Drag handling and the drop line for an agent or terminal row under directory `w`.
   draggable(el, w, address, t) {
     const p = this.agPressed;
     const list = this.agShown.get(w.id) ?? [];
-    const fi = p && p.space === w.id ? list.indexOf(p.address) : -1;
+    const fi = p && p.dir === w.id ? list.indexOf(p.address) : -1;
     const me = list.indexOf(address);
     const target = p && this.agOver === address && p.address !== address && fi >= 0;
     return el
@@ -1067,12 +1086,12 @@ export default class Spaces extends View {
         .when(fi < me, (line) => line.bottom(0))
         .when(fi > me, (line) => line.top(0))))
       .on_mouse_down("left", () => {
-        this.agPressed = { space: w.id, address };
+        this.agPressed = { dir: w.id, address };
         this.agOver = address;
       })
       .on_mouse_move((_e, cx) => {
         if (!this.agPressed) return;
-        const over = this.agPressed.space === w.id ? address : null;
+        const over = this.agPressed.dir === w.id ? address : null;
         if (this.agOver !== over) {
           this.agOver = over;
           cx.notify();
@@ -1083,14 +1102,14 @@ export default class Spaces extends View {
         const over = this.agOver;
         this.agPressed = null;
         this.agOver = null;
-        if (from && from.space === w.id && over === address && from.address !== address) this.dropAgent(w.id, from.address, address);
+        if (from && from.dir === w.id && over === address && from.address !== address) this.dropAgent(w.id, from.address, address);
         cx.notify();
       });
   }
 
-  // A space's rows: agents (each followed by its sub-agents unless folded) and terminals.
-  agentEntries(r, ag) {
-    const top = ag.get(r.w.id) ?? [];
+  // A directory's rows: agents (each followed by its sub-agents unless folded) and terminals.
+  agentEntries(r) {
+    const top = this.arranged(r.w);
     this.agShown.set(r.w.id, top.map((a) => a.address));
     return top.flatMap((a) => {
       if (a.shell) return [{ sh: a, w: r.w, tree: r.tree }];
@@ -1197,30 +1216,29 @@ export default class Spaces extends View {
     return d;
   }
 
-  // A terminal with no agent in it: dimmer than an agent; a branch line only with a program in front.
+  // A terminal with no agent in it: dimmer than an agent. Its directory's row has the branch.
   shellRow({ sh, w, tree }, t) {
     const pic = sh.program?.icon && !sh.program.shell
       ? agentIcon(sh, 14, t.muted)
       : svg("mods/workspace-chrome/terminal.svg").size(14).flex_none().text_color(t.dim);
-    const g = sh.gitKey ? this.git[sh.gitKey] : null;
     const f = this.focusNow;
     const sel = Boolean(f) && (f.pane ? f.pane === sh.pane : f.terminal === sh.address);
     return this.draggable(v_flex().id(`sh-${sh.address}`), w, sh.address, t)
       .pl(tree ? 52 : 34)
       .pr(8)
-      .h(g ? 42 : 26)
-      .py(g ? 2 : 1)
+      .h(26)
+      .py(1)
       .flex_none()
       .rounded(8)
       .text_size(12.5 * FS)
       .cursor_pointer()
       .when(sel, (s) => s.bg(t.selected))
       .when(!sel, (s) => s.hover((x) => x.bg(t.hover)))
+      .when(Boolean(sh.cwd), (s) => s.tooltip(sh.cwd))
       .on_click(() => run("pane.focus", { pane: sh.pane }))
       .child(h_flex().h(24).flex_none().items_center().gap(8)
         .child(pic)
-        .child(div().flex_1().min_w(0).truncate().text_color(sel ? t.foreground : t.muted).child(sh.label)))
-      .when(Boolean(g), (el) => el.child(this.gitLine(sh.address, g, 22, t)));
+        .child(div().flex_1().min_w(0).truncate().text_color(sel ? t.foreground : t.muted).child(sh.label)));
   }
 
   // Under an agent: "⑂ feature-login · +120 −45" (diff vs local base),
@@ -1272,25 +1290,24 @@ export default class Spaces extends View {
       .child(agentStatus(t, st));
   }
 
-  // Every row under a space has a fixed height, so the fold can animate to an exact size.
+  // Every row under a directory has a fixed height, so the fold can animate to an exact size.
   kidHeight(k) {
     if (k.ag) return k.ag.gitKey && this.git[k.ag.gitKey] ? 42 : 26;
-    if (k.sh) return k.sh.gitKey && this.git[k.sh.gitKey] ? 42 : 26;
     return k.sub ? 24 : 26;
   }
 
-  // A space's row, then what's under it in a box that slides open and shut.
+  // A directory's row, then what's under it in a box that slides open and shut.
   // The box stays drawn when folded (height 0) so the change can animate both ways.
-  spaceBlock(r, t) {
-    const open = !this.spFolded.has(r.w.id);
+  dirBlock(r, t) {
+    const open = !this.dirFolded.has(r.w.id);
     const full = r.children.reduce((sum, k) => sum + this.kidHeight(k), 0);
     const kids = r.children.map((k) => (k.ag ? this.agentRow(k, t) : k.sh ? this.shellRow(k, t) : this.subRow(k, t)));
     return v_flex()
-      .id(`space-block-${r.w.id}`)
+      .id(`dir-block-${r.w.id}`)
       .flex_none()
       .child(this.row(r, t))
       .child(v_flex()
-        .id(`space-kids-${r.w.id}`)
+        .id(`dir-kids-${r.w.id}`)
         .flex_none()
         .overflow_hidden()
         .h(open ? full : 0)
@@ -1300,13 +1317,13 @@ export default class Spaces extends View {
         .children(kids));
   }
 
-  // A space's chevron: folds away its agents and terminals. Folded, it
+  // A directory's chevron: folds away its agents and terminals. Folded, it
   // says how many, and the most urgent agent state shows beside it.
   foldControl(w, kids, t) {
-    const folded = this.spFolded.has(w.id);
+    const folded = this.dirFolded.has(w.id);
     const loud = folded && (w.status === "blocked" || w.status === "done" || w.status === "working");
     return h_flex()
-      .id(`space-fold-${w.id}`)
+      .id(`dir-fold-${w.id}`)
       .flex_none()
       .h(18)
       .px(3)
@@ -1318,13 +1335,13 @@ export default class Spaces extends View {
       .cursor_pointer()
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .tooltip(folded ? "Show agents and terminals" : "Hide agents and terminals")
-      // Keep the press from starting a drag or folding the space twice.
+      // Keep the press from starting a drag or folding the directory twice.
       .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
       .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
       .on_click((_e, cx) => {
         cx.stop_propagation();
-        folded ? this.spFolded.delete(w.id) : this.spFolded.add(w.id);
-        localStorage.setItem("spaces.folded", JSON.stringify([...this.spFolded]));
+        folded ? this.dirFolded.delete(w.id) : this.dirFolded.add(w.id);
+        localStorage.setItem("directories.folded", JSON.stringify([...this.dirFolded]));
         cx.notify();
       })
       .when(loud, (el) => el.child(agentStatus(t, w.status === "blocked" ? "blocked" : w.status)))
@@ -1332,13 +1349,12 @@ export default class Spaces extends View {
       .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none());
   }
 
-  row({ w, i, cwd, g, tree, kids = 0 }, t) {
-    const fromIndex = this.pressed === null ? -1 : spaces().findIndex(s => s.id === this.pressed);
-    // A space stands for its folder: the checkout it's in (its top, from a subfolder), else its live folder (or where it was made).
-    const dir = g?.top ?? cwd ?? w.folder ?? null;
+  row({ w, i, g, tree, kids = 0 }, t) {
+    const fromIndex = this.pressed === null ? -1 : this.rowIds.indexOf(this.pressed);
+    const label = folderLabel(w.dir, w.machine ? null : home());
     return v_flex()
       .relative()
-      .id(`space-${w.id}`)
+      .id(`dir-${w.id}`)
       .px(8)
       .h(rowHeight({ tree }))
       .flex_none()
@@ -1356,8 +1372,7 @@ export default class Spaces extends View {
         this.over = w.id;
       })
       .on_mouse_move((_e, cx) => {
-        const source = spaces().find(s => s.id === this.pressed);
-        const over = source && (source.machine ?? null) === (w.machine ?? null) ? w.id : null;
+        const over = this.pressed !== null && JSON.parse(this.pressed)[0] === w.machine ? w.id : null;
         if (this.pressed !== null && this.over !== over) {
           this.over = over;
           cx.notify();
@@ -1369,13 +1384,13 @@ export default class Spaces extends View {
         this.pressed = null;
         this.over = null;
         if (from !== null && over === w.id && from !== w.id) {
-          const index = spaces().findIndex(s => s.id === w.id);
-          if (index !== -1) run("space.move", { id: from, index: index + 1 });
+          this.dirOrder = moveTo(this.dirOrder, from, w.id);
+          localStorage.setItem("directories.order", JSON.stringify(this.dirOrder.filter((id) => this.rowIds.includes(id))));
         } else if (from === w.id && kids > 0) {
-          // A click folds or opens the space; switching tabs is done from its agents.
-          this.spFolded.has(w.id) ? this.spFolded.delete(w.id) : this.spFolded.add(w.id);
-          localStorage.setItem("spaces.folded", JSON.stringify([...this.spFolded]));
-        }
+          // A click folds or opens it; switching tabs is done from its agents.
+          this.dirFolded.has(w.id) ? this.dirFolded.delete(w.id) : this.dirFolded.add(w.id);
+          localStorage.setItem("directories.folded", JSON.stringify([...this.dirFolded]));
+        } else if (from === w.id) this.open(w);
         cx.notify();
       })
       .on_mouse_down("right", () => this.menu(w))
@@ -1384,15 +1399,25 @@ export default class Spaces extends View {
           .gap(9)
           .items_center()
           .when(Boolean(tree), el => el.pl(22))
-          .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).tooltip(dir ?? w.name).child(dir ? `/${base(dir)}` : w.name))
+          .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).tooltip(w.dir || "~").child(label))
           .child(g ? this.gitTail(g, tree, t) : div().flex_1())
           .when(kids > 0, (el) => el.child(this.foldControl(w, kids, t))),
       );
   }
 
-  compact({ w, i }, t) {
+  // Shows something in it: what's in the shown space if it can, else the first.
+  open(w) {
+    const s = spaces().find((x) => x.active)?.id;
+    const item = w.items.find((i) => i.space === s) ?? this.arranged(w)[0];
+    if (item) run("pane.focus", { pane: item.pane });
+    else run("space.select", { id: [...w.spaces][0] });
+  }
+
+  // On the rail: the first letters of its name. Not a number, which would read as Ctrl+1–9 (spaces).
+  compact({ w }, t) {
+    const label = folderLabel(w.dir, w.machine ? null : home());
     return railCell(h_flex()
-      .id(`space-${w.id}`)
+      .id(`dir-${w.id}`)
       .relative()
       .w(RAIL_CELL)
       .h(26)
@@ -1401,8 +1426,9 @@ export default class Spaces extends View {
       .items_center()
       .when(w.active, (el) => el.bg(t.selected))
       .when(!w.active, (el) => el.hover((s) => s.bg(t.hover)))
-      .on_click(() => run("space.select", { id: w.id }))
-      .child(div().text_color(w.active ? t.foreground : t.muted).child(String(i + 1)))
+      .tooltip(w.dir || "~")
+      .on_click(() => { if (!w.active) this.open(w); })
+      .child(div().text_color(w.active ? t.foreground : t.muted).text_size(11 * FS).child(label.replace(/^\/[._-]*(?=.)/, "").slice(0, 2)))
       .child(div().absolute().right(5).text_color(tone(t, w.status)).child(glyph(w.status))));
   }
 
@@ -1422,8 +1448,8 @@ export default class Spaces extends View {
     }
     if (changed) setShared("space.colors", kept);
     const list = this.grouped(t, collapsed);
-    // Bring the active space into view when it, or its place in the list, changes; a row already in view stays put.
-    const active = sp.find(p => p.active)?.id;
+    // Bring the active directory into view when it, or its place in the list, changes; a row already in view stays put.
+    const active = this.activeId;
     if (active !== this.revealed || this.activeAt !== this.revealedAt) {
       this.revealed = active;
       this.revealedAt = this.activeAt;
@@ -1432,11 +1458,11 @@ export default class Spaces extends View {
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13 * FS)
       .child(h_flex().h(31).pl(16).pr(10).items_center().justify_between().text_size(11.5 * FS).text_color(t.dim)
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
-        .when(!collapsed, el => el.child("Spaces"))
+        .when(!collapsed, el => el.child("Directories"))
         .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
           .on_click(() => run("mod.open", { name: "daily-driver-new-space" })).child(svg("mods/workspace-chrome/plus.svg").size(14))))
       .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
-        // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active space out.
+        // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active directory out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })
         .on_mouse_up("left", (_e, cx) => { this.pressed = null; this.agPressed = null; this.agOver = null; cx.notify(); })
         .children(list));
