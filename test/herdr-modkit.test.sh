@@ -106,7 +106,7 @@ mkdir -p "$fixture/packages/plain/mods/plain"
 cp "$ROOT/herdr-modkit" "$fixture/herdr-modkit"
 echo '{}' > "$fixture/packages/plain/mods/plain/mod.json"
 printf '# Plain\n\nTest mod.\n' > "$fixture/packages/plain/README.md"
-for package in daily-driver-layout daily-driver-hotkeys agent-usage-gui; do
+for package in daily-driver-layout agent-usage-gui; do
   ln -s "$ROOT/packages/$package" "$fixture/packages/$package"
 done
 
@@ -274,6 +274,8 @@ if "$ROOT/herdr-modkit" install tab-namer >/dev/null 2>&1; then exit 1; fi
 mkdir -p "$HERDR_APP_HOME/.cellar"
 echo '{"global":{"cmd-shift-u":"previous"}}' > "$HERDR_APP_HOME/.cellar/agent-usage-gui.keys.json"
 echo '{"global":{"cmd-shift-u":"mod.open:agent-usage-gui"}}' > "$HERDR_APP_HOME/keys.json"
+"$ROOT/herdr-modkit" install --no-hotkeys agent-usage-gui >/dev/null
+[ -f "$HERDR_APP_HOME/.cellar/agent-usage-gui.keys.json" ]
 "$ROOT/herdr-modkit" install agent-usage-gui >/dev/null
 [ -f "$HERDR_APP_HOME/.herdr-modkit/agent-usage-gui.keys.json" ]
 "$ROOT/herdr-modkit" remove agent-usage-gui >/dev/null

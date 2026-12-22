@@ -34,7 +34,7 @@ The installer adds Agent Usage if needed and registers the Antigravity hook.
 
 ## Supported hotkeys
 
-Installing or reinstalling the layout also installs [Daily Driver Hotkeys](../daily-driver-hotkeys). These shortcuts replace existing bindings **across all Herdr layouts**.
+By default, installing or reinstalling the layout saves your previous bindings and applies these shortcuts **across all Herdr layouts**.
 
 | Shortcut | Action |
 | --- | --- |
@@ -42,7 +42,13 @@ Installing or reinstalling the layout also installs [Daily Driver Hotkeys](../da
 | **Cmd+T** | Open a shell at the project root. |
 | **Cmd+Shift+U** | Open the Agent Usage dashboard. |
 
-To keep the layout without the shortcuts, run `./herdr-modkit remove daily-driver-hotkeys`. Removing either the shortcuts or the layout restores previous bindings and preserves any keys you rebound after installation.
+To leave your current bindings untouched, including any shortcuts already installed, run
+
+```sh
+./herdr-modkit install daily-driver-layout --no-hotkeys
+```
+
+Use the flag each time you reinstall to keep your custom bindings. To undo shortcuts already installed without removing the layout, run `./herdr-modkit remove daily-driver-hotkeys`. This command still works for users of the former standalone package. Removing the layout also restores previous bindings and keeps any shortcuts you changed after installation.
 
 ## Agent instructions
 

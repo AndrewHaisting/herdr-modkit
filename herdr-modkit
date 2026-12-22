@@ -1,10 +1,10 @@
 #!/bin/sh
 # Install Herdr layouts, mods and hooks.
 #   ./herdr-modkit                         list what's here
-#   ./herdr-modkit install <name>... [--copy]   link (or copy) layouts and mods into Herdr
+#   ./herdr-modkit install <name>... [--copy] [--no-hotkeys]
 #   ./herdr-modkit remove <name>...        take them back out
-# A package's keys.json, if it has one, is merged into Herdr's on install
-# (any binding it replaces is saved) and taken back out on remove.
+# --copy copies layouts and mods instead of linking them.
+# --no-hotkeys leaves existing shortcuts and their backups untouched.
 set -e
 HOOK_FILE=claude-hooks.json
 
@@ -226,12 +226,12 @@ remove_keys() {
 restore_bundled_keys() (
   migrate_keys "$1"
   if [ -f "$STATE/$1.keys.json" ]; then
-    remove_keys "$1" "$ROOT/packages/daily-driver-hotkeys"
+    remove_keys "$1" "$ROOT/packages/daily-driver-layout"
   fi
 )
 
 restore_all_bundled_keys() {
-  for previous in daily-driver daily-driver-layout agent-usage-gui; do
+  for previous in daily-driver-hotkeys daily-driver daily-driver-layout agent-usage-gui; do
     restore_bundled_keys "$previous"
   done
 }
@@ -259,7 +259,9 @@ install_one() (
     dir=$(pkg_dir "$name")
     case " $ancestors " in *" $name "*) die "dependency cycle involving $name" ;; esac
     ancestors="$ancestors $name"
-    if [ -f "$dir/keys.json" ] || [ -f "$dir/agy-hooks.json" ]; then
+    bind_keys=0
+    if [ "$no_hotkeys" = 0 ] && [ -f "$dir/keys.json" ]; then bind_keys=1; fi
+    if [ "$bind_keys" = 1 ] || [ -f "$dir/agy-hooks.json" ]; then
       command -v jq >/dev/null || die "$name requires jq (brew install jq)"
     fi
     if [ -f "$dir/agy-hooks.json" ]; then
@@ -269,13 +271,8 @@ install_one() (
           strip_agy($m) | . as $kept | all($add[0] | keys[]; . as $key | $kept | has($key) | not)
         ' >/dev/null || die "hook name already in use in $AGY_HOOKS"
     fi
-    if { [ -f "$dir/keys.json" ] || [ "$name" = daily-driver-layout ]; } && [ -f "$APP/keys.json" ]; then
+    if [ "$bind_keys" = 1 ] && [ -f "$APP/keys.json" ]; then
       jq -e 'type == "object"' "$APP/keys.json" >/dev/null || die "invalid keys.json"
-    fi
-    if [ "$name" = daily-driver-hotkeys ]; then
-      for target in daily-driver-new-space daily-driver-root-shell agent-usage-gui; do
-        [ -f "$MODS/$target/mod.json" ] || die "missing $target; install daily-driver-layout first"
-      done
     fi
     # Detect conflicts before installing dependencies or replacing links.
     for src in "$dir"/mods/*/ "$dir"/layouts/*.json; do
@@ -321,15 +318,18 @@ install_one() (
       fi
       if [ -d "$src" ] && command -v herdr-app >/dev/null; then herdr-app check "$dest" || true; fi
     done
-    migrate_keys "$name"
-    if [ "$name" = daily-driver-hotkeys ]; then
-      restore_all_bundled_keys
+    if [ "$no_hotkeys" = 0 ]; then
+      migrate_keys "$name"
+      if [ "$name" = daily-driver-layout ]; then
+        # Older layout backups lack Cmd+Shift+U. Keep a complete backup
+        # across reinstalls, even if the user has since edited a shortcut.
+        saved="$STATE/$name.keys.json"
+        if [ ! -f "$saved" ] || ! jq -e '.global | has("cmd-shift-u")' "$saved" >/dev/null; then
+          restore_all_bundled_keys
+        fi
+      fi
+      add_keys "$name" "$dir"
     fi
-    # Hotkeys require the layout mods and Agent Usage to be in place.
-    if [ "$name" = daily-driver-layout ]; then
-      install_one daily-driver-hotkeys
-    fi
-    add_keys "$name" "$dir"
     if [ -f "$dir/claude-hooks.json" ]; then hooks_install "$dir"; fi
     if [ -f "$dir/agy-hooks.json" ]; then agy_hooks_install "$dir"; fi
     if [ -f "$dir/codex-hooks.json" ]; then codex_hooks install "$dir"; fi
@@ -343,6 +343,11 @@ install_pkg() {
 
 remove_pkg() {
   for name in "$@"; do
+    # Allow removal of the retired standalone shortcuts after a pull.
+    if [ "$name" = daily-driver-hotkeys ]; then
+      restore_all_bundled_keys
+      continue
+    fi
     # Older installations still point at the retired script after a pull.
     if [ "$name" = tab-namer ]; then
       hooks_remove "$ROOT/packages/$name"
@@ -392,10 +397,9 @@ remove_pkg() {
       echo "removed $dest"
     done
     case "$name" in
-      daily-driver-layout) (remove_pkg daily-driver-hotkeys) ;;
+      daily-driver-layout) restore_all_bundled_keys ;;
       daily-driver|agent-usage-gui) restore_bundled_keys "$name" ;;
       *)
-        if [ "$name" = daily-driver-hotkeys ]; then restore_all_bundled_keys; fi
         migrate_keys "$name"
         if [ -f "$STATE/$name.keys.json" ]; then remove_keys "$name" "$dir"; fi ;;
     esac
@@ -409,9 +413,9 @@ cmd=${1:-list}; [ $# -gt 0 ] && shift
 case $cmd in
   list|ls) list ;;
   install|add)
-    copy=0; names=""
+    copy=0; no_hotkeys=0; names=""
     for a in "$@"; do
-      case $a in --copy) copy=1 ;; -*) die "unknown flag $a" ;; *) names="$names $a" ;; esac
+      case $a in --copy) copy=1 ;; --no-hotkeys) no_hotkeys=1 ;; -*) die "unknown flag $a" ;; *) names="$names $a" ;; esac
     done
     [ -n "$names" ] || die "install what? (try ./herdr-modkit)"
     # shellcheck disable=SC2086
