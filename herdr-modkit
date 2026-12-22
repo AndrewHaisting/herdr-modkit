@@ -194,7 +194,7 @@ add_keys() {
   jq -r --slurpfile s "$saved" '
     to_entries[] | .key as $sec | .value | to_entries[]
     | "bound   \(.key) -> \(.value | tojson)"
-      + (($s[0][$sec][.key]) as $o | if $o == null then "" else " (was \($o | tojson))" end)
+      + (($s[0][$sec][.key]) as $o | if $o == null then "" else " (original binding \($o | tojson))" end)
   ' "$pkeys"
 }
 

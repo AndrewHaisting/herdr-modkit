@@ -26,8 +26,14 @@ cmp "$keys" "$tmp/original"
 ./herdr-modkit install daily-driver-layout >/dev/null
 [ -f "$state/daily-driver-layout.keys.json" ]
 jq -e '.global == {"cmd-t":"mod.open:daily-driver-root-shell","cmd-n":"mod.open:daily-driver-new-space","cmd-shift-u":"mod.open:agent-usage-gui"} and .terminal["cmd-c"] == "copy"' "$keys" >/dev/null
-./herdr-modkit install daily-driver-layout >/dev/null
+# A default reinstall reapplies defaults but keeps the first backup.
 jq '.global["cmd-n"]="custom"' "$keys" > "$tmp/edit"
+cp "$tmp/edit" "$keys"
+./herdr-modkit install daily-driver-layout >/dev/null
+jq -e '.global["cmd-n"] == "mod.open:daily-driver-new-space"' "$keys" >/dev/null
+jq -e '.global["cmd-n"] == "space.new"' "$state/daily-driver-layout.keys.json" >/dev/null
+
+# Opting out leaves the custom binding in place through removal.
 cp "$tmp/edit" "$keys"
 ./herdr-modkit install daily-driver-layout --no-hotkeys >/dev/null
 cmp "$keys" "$tmp/edit"
