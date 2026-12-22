@@ -1,8 +1,8 @@
 {
   "place": "none",
-  "title": "New space from folder",
+  "title": "Open directory",
   "overlay": { "kind": "dialog", "width": 260, "height": 56 },
   "palette": [
-    { "title": "New space from folder", "command": "mod.open", "args": { "name": "daily-driver-new-space" }, "words": "space project root" }
+    { "title": "Open directory", "command": "mod.open", "args": { "name": "daily-driver-new-space" }, "words": "new space folder project root" }
   ]
 }

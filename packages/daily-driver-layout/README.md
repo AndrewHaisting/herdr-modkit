@@ -15,8 +15,8 @@ A Herdr layout for managing agents, Git worktrees and terminals by project.
 
 | Feature | How it works |
 | --- | --- |
-| Projects | Each Herdr space groups agents and terminals around a project folder. |
-| Git worktrees | The sidebar uses Git to show branches and changes. It periodically fetches the base branch from origin, including on connected machines. |
+| Directories | The sidebar groups agents and terminals by the directory they are running in. Change directory in a terminal and it moves to match. Subfolders stay under their Git checkout. |
+| Git worktrees | The sidebar nests worktrees under their main checkout and uses Git to show branches and changes. It periodically fetches the base branch from origin, including on connected machines. |
 | Antigravity | A hook tracks the worktree each agent is using. |
 | Sidebar footer | Click **This computer** or the active machine name to switch, add or manage machines. The gear opens Settings. |
 | Usage | [Agent Usage](../agent-usage-gui) shows quotas in the sidebar. Click the widget to open the dashboard. |
@@ -41,7 +41,7 @@ The first install saves your existing bindings and applies these shortcuts **acr
 | Shortcut | Action |
 | --- | --- |
 | **Cmd+N** | Pick a folder for a new Herdr space. |
-| **Cmd+T** | Open a shell at the project root. |
+| **Cmd+T** | Open a shell in the focused terminal’s reported worktree, Git checkout root or current folder. |
 | **Cmd+Shift+U** | Open the Agent Usage dashboard. |
 
 To leave your current bindings untouched, including any shortcuts already installed, run
