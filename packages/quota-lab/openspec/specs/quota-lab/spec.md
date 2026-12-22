@@ -24,3 +24,14 @@ The quota-lab package SHALL expose Quota Lab through a command palette entry onl
 #### Scenario: Understanding the estimates
 - **WHEN** the dialog displays a report
 - **THEN** a summary describes local quota history and retention, and shows learning progress or output tokens per percentage point for the window with the most samples
+
+### Requirement: Finding Node.js
+The Quota Lab mod SHALL run its script with `node` from Herdr's PATH. If Node cannot start, it SHALL ask the user's interactive login shell for the Node executable and reuse that path until it stops working. If neither finds Node, it SHALL show an error saying Node.js was not found and how to fix it. Other failures, such as a timeout, SHALL keep their own error.
+
+#### Scenario: Node is added to the PATH only in .zshrc
+- **WHEN** Herdr's PATH has no `node` but the user's interactive login shell does
+- **THEN** the script runs with the Node executable that shell reports
+
+#### Scenario: Node is not installed
+- **WHEN** neither Herdr nor the interactive login shell can find `node`
+- **THEN** the mod shows "Node.js not found" with a hint

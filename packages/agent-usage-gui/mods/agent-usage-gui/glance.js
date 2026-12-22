@@ -13,8 +13,10 @@ import {
   levelColor, windowTooltip, refreshTooltip, orderGlancePools, orderGlanceRows, glanceCanonIndex,
 } from "./pace.js";
 import { AGENT_META } from "./reduce.js";
+import { nodeRunner } from "./node.js";
 
 const MOD = "agent-usage-gui";
+export const runNode = nodeRunner(exec);
 export const SHARED_LIMITS_KEY = `${MOD}.limits`;
 const COLLECT = () => `${appHome()}/mods/${MOD}/collect.mjs`;
 const SNAPSHOT = () => `${home()}/.local/state/${MOD}/snapshot.json`;
@@ -156,7 +158,7 @@ export default class Glance {
     try {
       const args = [COLLECT(), "--limits"];
       if (force) args.push("--force");
-      const r = await exec("node", args, { timeout: EXEC_TIMEOUT_MS });
+      const r = await runNode(args, { timeout: EXEC_TIMEOUT_MS });
       if (seq !== this.pollSeq) return;
       if (r.code !== 0) {
         this.error = (r.stderr || `exit ${r.code}`).trim().split("\n")[0];

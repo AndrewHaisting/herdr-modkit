@@ -4,7 +4,7 @@
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex, HoverCard, ScrollHandle } from "gpui-base";
 import {
-  exec, readTextFile, home, appHome, checking,
+  readTextFile, home, appHome, checking,
   spaces, panes, agents, terminals, theme, settings, run, props, nextCommand,
   closeOverlay, window as app,
 } from "herdr";
@@ -17,7 +17,7 @@ import {
 } from "./reduce.js";
 import WorkingRows from "./working-rows.js";
 import { workingRoster } from "./working.js";
-import Glance, { agentIcon, publishLimits } from "./glance.js";
+import Glance, { agentIcon, publishLimits, runNode } from "./glance.js";
 
 import { quotaCards } from "./quota-cards.js";
 import { buildQuotaWindows } from "./quota-windows.js";
@@ -136,7 +136,7 @@ export default class AgentUsageGui extends View {
     try {
       const args = [COLLECT()];
       if (force) args.push("--force");
-      const r = await exec("node", args, { timeout: COLLECT_TIMEOUT_MS });
+      const r = await runNode(args, { timeout: COLLECT_TIMEOUT_MS });
       if (r.code !== 0) {
         this.error = (r.stderr || `collector exited ${r.code}`).trim().split("\n")[0];
         return;

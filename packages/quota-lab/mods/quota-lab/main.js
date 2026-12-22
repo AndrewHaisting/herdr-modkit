@@ -2,6 +2,9 @@ import { View, div } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { appHome, checking, exec, theme, closeOverlay, props } from "herdr";
 import { tokens, findings } from "./summary.js";
+import { nodeRunner } from "./node.js";
+
+const runNode = nodeRunner(exec);
 
 const text = (label, color, size = 13) => div().text_size(size).text_color(color).child(label);
 const note = (label, t) => text(label, t.muted, 12).w_full();
@@ -79,7 +82,7 @@ export default class QuotaLab extends View {
     cx.spawn(async cx => {
       try {
         const file = appHome() + "/mods/quota-lab/report.mjs";
-        const result = await exec("node", [file], { timeout: 45000 });
+        const result = await runNode([file], { timeout: 45000 });
         if (result.code !== 0) throw new Error(result.stderr || "Usage scan failed");
         this.doc = JSON.parse(result.stdout);
         this.error = null;
