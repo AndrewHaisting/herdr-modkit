@@ -20,7 +20,7 @@ Quota Lab matches changes in [Agent Usage](../agent-usage-gui) quota readings wi
 
 ## Setup
 
-Open Herdr once and make sure Node.js 18+ is available. From the repository root, run
+Open Herdr once and make sure Node.js 18+ is installed and `node` works in your terminal. From the repository root, run
 
 ```sh
 ./herdr-modkit install quota-lab
