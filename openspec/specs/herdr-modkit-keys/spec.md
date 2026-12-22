@@ -7,7 +7,7 @@ Defines how `./herdr-modkit install` and `./herdr-modkit remove` merge, back up,
 ## Requirements
 
 ### Requirement: Merging package keybindings on install
-When a package contains `keys.json` and `$HERDR_APP_HOME/keys.json` exists, `./herdr-modkit install <name>` SHALL merge every section and key from the package's `keys.json` into `$HERDR_APP_HOME/keys.json` without modifying unrelated sections or keys.
+Unless `--no-hotkeys` is passed, when a package contains `keys.json` and `$HERDR_APP_HOME/keys.json` exists, `./herdr-modkit install <name>` SHALL merge every section and key from the package's `keys.json` into `$HERDR_APP_HOME/keys.json` without modifying unrelated sections or keys.
 
 #### Scenario: Binding keys into existing keys.json
 - **WHEN** a package provides `keys.json` with a binding in `global` and `$HERDR_APP_HOME/keys.json` contains other bindings in `global` and `terminal`
@@ -36,7 +36,7 @@ When removing a package with `keys.json`, `./herdr-modkit remove <name>` SHALL i
 - **THEN** the key remains `"pane.zoom"`
 
 ### Requirement: Missing Herdr keys.json on install
-If a package has `keys.json` but `$HERDR_APP_HOME/keys.json` does not exist yet, `./herdr-modkit install <name>` SHALL print a guidance notice to stderr telling the user to open Herdr once and reinstall, and SHALL NOT fail the installation.
+If hotkeys are enabled and a package has `keys.json` but `$HERDR_APP_HOME/keys.json` does not exist yet, `./herdr-modkit install <name>` SHALL print a guidance notice to stderr telling the user to open Herdr once and reinstall, and SHALL NOT fail the installation.
 
 #### Scenario: Install before Herdr has created keys.json
 - **WHEN** `$HERDR_APP_HOME/keys.json` does not exist and the user runs `./herdr-modkit install <name>` for a package with `keys.json`
@@ -56,18 +56,16 @@ Installing or removing a package that has `keys.json` (when `$HERDR_APP_HOME/key
 - **WHEN** `jq` is not available on `PATH` and the user runs `./herdr-modkit install <name>` for a package with `keys.json`
 - **THEN** `./herdr-modkit` exits non-zero with an error message noting that `jq` is required
 
+### Requirement: Skip hotkeys on install
+The installer SHALL accept `--no-hotkeys` before or after package names, including with `--copy`. It SHALL skip keybinding validation, migration, backup and merging for all packages in that invocation, including dependencies.
+
+#### Scenario: Reinstall without hotkeys
+- **WHEN** a user reinstalls a package with `--no-hotkeys`
+- **THEN** existing bindings and saved backups remain unchanged
+
 ### Requirement: Daily Driver shortcuts
-Installing `daily-driver-layout` SHALL install `daily-driver-hotkeys` after its target mods are available. Installing Agent Usage or Quota Lab alone SHALL leave global shortcuts unchanged.
+The layout SHALL provide Cmd+N, Cmd+T and Cmd+Shift+U in its own `keys.json`. Installing Agent Usage or Quota Lab alone SHALL leave global shortcuts unchanged.
 
-#### Scenario: Install and remove the layout
-- **WHEN** the user installs or reinstalls the layout
-- **THEN** Cmd+N, Cmd+T and Cmd+Shift+U are bound globally
-- **AND** removing either the layout or just the hotkeys restores previous bindings while preserving user overrides
-
-#### Scenario: Install shortcuts
-- **WHEN** the new space, project shell and Agent Usage mods are available and the user installs `daily-driver-hotkeys`
-- **THEN** Herdr binds the three global shortcuts without installing other packages
-
-#### Scenario: Remove previously bundled shortcuts
-- **WHEN** a user removes `daily-driver-hotkeys` after upgrading from bundled shortcuts
-- **THEN** the installer restores the bindings saved by the earlier packages and preserves subsequent user overrides
+#### Scenario: Upgrade from separate shortcuts
+- **WHEN** the user installs the layout with hotkeys after installing the former standalone package
+- **THEN** removing the layout or running `remove daily-driver-hotkeys` restores prior bindings and preserves subsequent user overrides
