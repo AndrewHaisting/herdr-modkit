@@ -8,6 +8,7 @@ Track quota limits, token usage and active agents in Herdr.
 
 - [Supported agents](#supported-agents)
 - [Setup](#setup)
+  - [Claude Code quotas](#claude-code-quotas)
 
 ## Supported agents
 
@@ -29,3 +30,11 @@ Open Herdr once and make sure Node.js 18+ is installed and `node` works in your 
 ```
 
 Open **Agent Usage** from the command palette. The [Daily Driver Layout](../daily-driver-layout) includes the quota sidebar and binds **Cmd+Shift+U** to open the dashboard.
+
+### Claude Code quotas
+
+To show Claude Code quotas in the dashboard and sidebar, configure a custom Claude Code status line that updates `~/.claude/statusline/.usage-cache.json`. The installer leaves your status line settings unchanged.
+
+The cache must contain at least one numeric percentage. For the five-hour limit, use `fiveHour` or `fiveHour.pct`. For the weekly limit, use `sevenDay` or `week.pct`.
+
+Without this cache, you can still see Claude Code token usage, cost history and active agents.

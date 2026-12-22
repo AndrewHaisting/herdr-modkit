@@ -32,6 +32,8 @@ herdr-app do layout.switch --name daily-driver-layout
 
 The installer adds Agent Usage if needed and registers the Antigravity hook.
 
+**Claude Code quotas** require a custom Claude Code status line that updates `~/.claude/statusline/.usage-cache.json`. The layout installer leaves your status line settings unchanged. Without the cache, token usage and active agents still appear in the dashboard. See [Agent Usage](../agent-usage-gui#claude-code-quotas) for the cache format.
+
 ## Supported hotkeys
 
 The first install saves your existing bindings and applies these shortcuts **across all Herdr layouts**. Reinstalling reapplies the shortcuts and **overwrites later edits without saving them**. Use `--no-hotkeys` to keep your edits.
