@@ -15,11 +15,11 @@ cp "$tmp/original" "$keys"
 
 if ./herdr-modkit install daily-driver-hotkeys 2>/dev/null; then exit 1; fi
 [ ! -e "$HERDR_APP_HOME/mods" ]
-for package in agent-usage-gui quota-lab daily-driver-layout; do
+for package in agent-usage-gui quota-lab; do
   ./herdr-modkit install "$package" >/dev/null
   cmp "$keys" "$tmp/original"
 done
-./herdr-modkit install daily-driver-hotkeys >/dev/null
+./herdr-modkit install daily-driver-layout >/dev/null
 ./herdr-modkit list | grep -E '^daily-driver-hotkeys +bound '
 jq -e '.global == {"cmd-t":"mod.open:daily-driver-root-shell","cmd-n":"mod.open:daily-driver-new-space","cmd-shift-u":"mod.open:agent-usage-gui"} and .terminal["cmd-c"] == "copy"' "$keys" >/dev/null
 ./herdr-modkit install daily-driver-hotkeys >/dev/null
