@@ -1,0 +1,55 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import { execFileSync, spawnSync } from "node:child_process";
+import { modelInfo, modelLabel } from "../mods/daily-driver-sidebar/models.js";
+
+// The sidebar's own lookup script, run on made-up logs. This process stands in for the agent:
+// the script finds Codex and Antigravity logs by what the process has open.
+const main = fs.readFileSync(new URL("../mods/daily-driver-sidebar/main.js", import.meta.url), "utf8");
+const [, literal] = /const CTX_SCRIPT = (`[\s\S]*?\ndone`);/.exec(main);
+const script = new Function(`return ${literal}`)();
+const pid = process.pid;
+const has = (cmd) => spawnSync("sh", ["-c", `command -v ${cmd}`]).status === 0;
+
+function look(t, arg, setup) {
+  const home = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "ctx-")));
+  t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+  const put = (file, text) => {
+    const full = path.join(home, file);
+    fs.mkdirSync(path.dirname(full), { recursive: true });
+    fs.writeFileSync(full, text);
+    return full;
+  };
+  const hold = (file) => { const fd = fs.openSync(file, "r"); t.after(() => fs.closeSync(fd)); };
+  setup({ home, put, hold });
+  const env = { ...process.env, HOME: home, XDG_DATA_HOME: "", HERDR_APP_HOME: home };
+  return ["local-sidebar", "sh"].map((mode) => {
+    const out = execFileSync("sh", ["-c", script, mode, arg], { encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"] });
+    return new Map(out.split("\n").filter(Boolean).map((l) => [l.slice(0, l.indexOf(" ")), l.slice(l.indexOf(" ") + 1)]));
+  });
+}
+const lines = (...rows) => rows.map((r) => JSON.stringify(r)).join("\n") + "\n";
+
+test("reads the model from an OpenCode database", { skip: !has("sqlite3") }, (t) => {
+  for (const out of look(t, `opencode:${pid}:directory='/w/app' AND title='Fix it'`, ({ home, put }) => {
+    const db = put(".local/share/opencode/opencode.db", "");
+    execFileSync("sqlite3", [db, `CREATE TABLE session_v2 (id, parent_id, time_archived, directory, title);
+      CREATE TABLE session_message (session_id, type, seq, data);
+      INSERT INTO session_v2 VALUES ('s1', NULL, NULL, '/w/app', 'Fix it');
+      INSERT INTO session_message VALUES ('s1', 'assistant', 1, '{"model":{"id":"claude-opus-5-6"},"tokens":{"input":5}}');`]);
+  })) {
+    assert.equal(modelLabel(modelInfo(out.get(String(pid)))), "opus-5.6");
+    assert.equal(JSON.parse(out.get(String(pid))).opencode.input, 5);
+  }
+});
+
+test("reads the model from an Antigravity log", { skip: !has("lsof") }, (t) => {
+  const id = "0a1b2c3d-0000-4000-8000-000000000000";
+  for (const out of look(t, `agy:${pid}`, ({ home, put, hold }) => {
+    put(`.gemini/antigravity-cli/brain/${id}/.system_generated/logs/transcript.jsonl`, lines({ type: "PLANNER_RESPONSE", model: "gemini-4-neon-high", input_tokens: 5 }));
+    hold(path.join(home, ".gemini/antigravity-cli/brain", id));
+  })) assert.equal(modelLabel(modelInfo(out.get(String(pid)))), "gemini-4-neon-high");
+});

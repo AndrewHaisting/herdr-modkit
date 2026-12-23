@@ -6,13 +6,15 @@ export function modelName(id) {
   return claude ? `${claude[1]}-${claude[2]}${claude[3] ? `.${claude[3]}` : ""}` : id;
 }
 
-// { model, effort } from a Claude Code "assistant" or Codex "turn_context" line. Null when the
-// line has no model (a compaction, another provider); effort is null when it isn't recorded.
+// { model, effort } from a line of an agent's log: Claude Code's "assistant", Codex's
+// "turn_context", Antigravity's "PLANNER_RESPONSE" or the sidebar's OpenCode query. Null when
+// it has no model (a compaction); effort is null when it isn't recorded.
 export function modelInfo(line) {
   try {
     const o = JSON.parse(line);
     const from = o.type === "assistant" ? { model: o.message?.model, effort: o.effort }
-      : o.type === "turn_context" ? o.payload : null;
+      : o.type === "turn_context" ? o.payload
+      : o.type === "PLANNER_RESPONSE" || o.opencode ? { model: o.model } : null;
     if (typeof from?.model !== "string" || !from.model) return null;
     return { model: from.model, effort: typeof from.effort === "string" && from.effort ? from.effort : null };
   } catch { return null; }
