@@ -5,7 +5,7 @@
 // moves under the one it's now in, and a directory goes when nothing runs there. Inside Git
 // all worktrees share the main checkout’s row.
 // The terminals' real spaces and tabs don't change (see directories.js).
-// Grouped by machine when more than one is known. After a directory's name, its branch and
+// Grouped by machine when more than one is known. After a directory's name,
 // "N behind origin" when local main lags origin's (fetched every 5 minutes); under each
 // agent, its branch and drift from local main. Click to fold or open a directory, drag to
 // reorder, right-click for its space's menu when it is exactly one space.
@@ -280,8 +280,7 @@ function find(node, id) {
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
 const RAIL_CELL = 32;
-// A directory's name and its git tail never shrink below this, so a short one ("api")
-// stays readable instead of turning into an ellipsis next to a long branch.
+// A directory's name never shrinks below this, so a short one ("api") stays readable.
 const SIDE_MIN = 48;
 const railCell = (el) => h_flex().flex_none().justify_center().child(el);
 // Every place terminals and agents are in now: [{ id, key }], key being a placeKey. `id` is
@@ -961,8 +960,7 @@ export default class Spaces extends View {
     });
   }
 
-  // After a checkout's name: its branch, and "3 behind origin" when local main has fallen
-  // behind origin's.
+  // After a checkout's name: "3 behind origin" when local main has fallen behind origin's.
   gitTail(g, t) {
     const n = g.base ? g.mainBehind : 0;
     return h_flex()
@@ -971,7 +969,6 @@ export default class Spaces extends View {
       .justify_end()
       .text_size(11.5 * FS)
       .gap(6)
-      .when(g.top === g.root && Boolean(g.branch), (el) => el.child(div().min_w(0).truncate().text_color(t.dim).tooltip(g.branch).child(g.branch)))
       .when(n > 0, (el) => el.child(div().flex_none().text_color(t.ansi3).tooltip(`${n} behind origin`).child(`${n} behind`)));
   }
 
@@ -1213,7 +1210,7 @@ export default class Spaces extends View {
     return d;
   }
 
-  // A terminal with no agent in it: dimmer than an agent. Its directory's row has the branch.
+  // A terminal with no agent in it: dimmer than an agent.
   shellRow({ sh, w }, t) {
     const pic = sh.program?.icon && !sh.program.shell
       ? agentIcon(sh, 14, t.muted)
