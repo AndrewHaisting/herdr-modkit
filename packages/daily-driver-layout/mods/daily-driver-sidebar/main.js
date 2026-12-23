@@ -1394,7 +1394,7 @@ export default class Spaces extends View {
           .items_center()
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).tooltip(w.dir || "~").child(label))
           .child(g ? this.gitTail(g, t) : div().flex_1())
-          .child(div().id(`launch-${w.id}`).flex_none().px(4).rounded(4).hover(s => s.bg(t.selected))
+          .child(div().id(`launch-${w.id}`).flex_none().px(4).rounded(4).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
             .tooltip(`New terminal or agent in ${w.dir || "~"}`)
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
             .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
