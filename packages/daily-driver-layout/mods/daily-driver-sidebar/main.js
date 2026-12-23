@@ -126,7 +126,7 @@ if len(chats) == 1:
     db="\${XDG_DATA_HOME:-$HOME/.local/share}/opencode/opencode.db"
     # Session totals accumulate across calls. Only the latest assistant usage measures context.
     u=$(sqlite3 -readonly "$db" "
-      SELECT json_object('opencode', json_extract(data,'$.tokens'))
+      SELECT json_object('opencode', json_extract(data,'$.tokens'), 'model', json_extract(data,'$.model.id'))
       FROM session_message
       WHERE session_id = (SELECT min(id) FROM session_v2
         WHERE parent_id IS NULL AND time_archived IS NULL AND $match HAVING count(*) = 1)
