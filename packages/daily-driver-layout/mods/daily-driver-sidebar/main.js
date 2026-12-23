@@ -199,12 +199,13 @@ const AGENT_PAD = 14;
 // An agent row: its title and context lines, and a branch line inside Git.
 const DETAIL_H = 17;
 const agentHeight = (g) => 42 + (g ? DETAIL_H : 0);
+// A sub-agent's: its name, and a context line where its log can be read.
+const subHeight = (k) => 24 + (ctxKind(k) ? DETAIL_H : 0);
 // The context dial and the branch icon share a slot, so the text after them lines up.
 const DETAIL_ICON = 16;
 const DETAIL_GAP = 5;
-// Context and model text, on an agent's row and a sub-agent's.
+// Context and model text.
 const CTX_TEXT = 11.25 * FS;
-const SUB_CTX_TEXT = 9 * FS;
 
 function agentIcon(agent, size, color) {
   const kind = ctxKind(agent);
@@ -1150,9 +1151,7 @@ export default class Spaces extends View {
 
   agentRow({ ag: a, w, subs }, t) {
     const g = a.gitKey ? this.git[a.gitKey] : null;
-    const model = modelLabel(this.models[a.address]);
     const pic = agentIcon(a, AGENT_ICON, t.foreground) ?? div().size(AGENT_ICON).flex_none();
-    const n = this.ctx[a.address];
     const idle = a.status === "idle" && !a.focused;
     const open = !this.agFolded.has(a.address);
     const toggle = (_e, cx) => {
@@ -1201,15 +1200,21 @@ export default class Spaces extends View {
         .child(h_flex().w(AGENT_ICON).flex_none().items_center().justify_center().child(pic))
         .child(v_flex().flex_1().min_w(0).justify_center()
           .child(line)
-          .child(h_flex().h(DETAIL_H).mt(-3).flex_none().gap(8).items_center()
-            .child(this.ctxBadge(a.address, n, t))
-            .when(Boolean(model), (el) => el.child(div().flex_1().min_w(0).truncate().font_family("Menlo").text_size(CTX_TEXT).text_color(t.ansi5).child(model))))
+          .child(this.contextLine(a.address, t))
           .when(Boolean(g), (el) => el.child(this.gitLine(a.address, g, t)))));
+  }
+
+  // Under an agent's or sub-agent's name: its context gauge, model and effort.
+  contextLine(address, t) {
+    const model = modelLabel(this.models[address]);
+    return h_flex().h(DETAIL_H).mt(-3).flex_none().gap(8).items_center()
+      .child(this.ctxBadge(address, this.ctx[address], t))
+      .when(Boolean(model), (el) => el.child(div().flex_1().min_w(0).truncate().font_family("Menlo").text_size(CTX_TEXT).text_color(t.ansi5).child(model)));
   }
 
   // Context gauge: a needle over a half circle for how full its context is, then
   // the tokens, all colored by ctxColor.
-  ctxBadge(address, n, t, text = CTX_TEXT) {
+  ctxBadge(address, n, t) {
     const share = ctxShare(n);
     const c = ctxColor(t, n);
     const d = this.dial(share);
@@ -1219,13 +1224,13 @@ export default class Spaces extends View {
       .id(`ag-ctx-${address}`)
       .flex_none()
       .items_center()
-      .gap(text < CTX_TEXT ? 3 : DETAIL_GAP)
+      .gap(DETAIL_GAP)
       .tooltip(n == null ? "Context size not known yet" : `${n.toLocaleString()} tokens in context`)
       .child(h_flex().w(DETAIL_ICON).flex_none().justify_center().child(div().relative().flex_none().w(d.w).h(d.h).mb(2)
         .child(paint(d.track, n == null ? t.dim + "40" : c))
         .child(paint(d.needle, c))
         .child(div().absolute().left(d.cx - 1.5).top(d.cy - 1.5).size(3).rounded_full().bg(c))))
-      .when(Boolean(label), (el) => el.child(div().font_family("Menlo").text_size(text).text_color(c).child(label)));
+      .when(Boolean(label), (el) => el.child(div().font_family("Menlo").text_size(CTX_TEXT).text_color(c).child(label)));
   }
 
   // The dial's paths for a needle position, one of 41, made once each:
@@ -1294,14 +1299,14 @@ export default class Spaces extends View {
   subRow({ sub: s }, t) {
     const k = s.t;
     const st = kidStatus(k, this.listed);
-    const pic = agentIcon(k, 13, t.foreground);
+    const h = subHeight(k);
+    const pic = agentIcon(k, h > 24 ? 18 : 13, t.foreground);
     const on = k.address === this.shownAgent;
-    const n = this.ctx[k.address];
     return h_flex()
       .id(`ag-sub-${k.address}`)
       .pl(40)
       .pr(8)
-      .h(24)
+      .h(h)
       .flex_none()
       .rounded(8)
       .items_center()
@@ -1309,19 +1314,25 @@ export default class Spaces extends View {
       .cursor_pointer()
       .hover((x) => x.bg(t.hover))
       .on_click(() => (this.listed.has(k.address) ? run("pane.focus", { terminal: k.address }) : run("terminal.peek", { terminal: k.address })))
-      .children(s.lines.map((l) => div().self_start().mt(-4).w(9).h(16).mr(4).flex_none()
-        .when(Boolean(l), (el) => el.border_l(1.5).border_color(t.input))
-        .when(l === "└" || l === "├", (el) => el.border_b(1.5).rounded_bl(6))))
-      .when(Boolean(pic), (el) => el.child(div().mr(7).child(pic)))
-      .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
-      .when(n != null, (el) => el.child(div().ml(6).mr(6).flex_none().child(this.ctxBadge(k.address, n, t, SUB_CTX_TEXT))))
-      .child(agentStatus(t, st));
+      // A branch meets the middle of its row; one with more below it runs on down. Each piece
+      // ends where the next starts: the color is see-through, so an overlap would show.
+      .children(s.lines.map((l) => div().relative().w(9).h(h).mr(4).flex_none()
+        .when(l === "├" || l === "│", (el) => el.child(div().absolute().left(0).top(-4).w(1.5).h(h).bg(t.input)))
+        .when(l === "├", (el) => el.child(div().absolute().left(1.5).top(h / 2 - 1.5).w(7.5).h(1.5).bg(t.input)))
+        .when(l === "└", (el) => el.child(div().absolute().left(0).top(-4).w(9).h(h / 2 + 4)
+          .border_l(1.5).border_b(1.5).border_color(t.input).rounded_bl(6)))))
+      .when(Boolean(pic), (el) => el.child(div().mr(8).child(pic)))
+      .child(v_flex().flex_1().min_w(0).justify_center()
+        .child(h_flex().h(24).flex_none().gap(8).items_center()
+          .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
+          .child(agentStatus(t, st)))
+        .when(h > 24, (el) => el.child(this.contextLine(k.address, t))));
   }
 
   // Every row under a directory has a fixed height, so the fold can animate to an exact size.
   kidHeight(k) {
     if (k.ag) return agentHeight(k.ag.gitKey && this.git[k.ag.gitKey]);
-    return k.sub ? 24 : 26;
+    return k.sub ? subHeight(k.sub.t) : 26;
   }
 
   // A directory's row, then what's under it in a box that slides open and shut.
