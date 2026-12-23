@@ -1196,7 +1196,7 @@ export default class Spaces extends View {
   }
 
   // Context gauge: a needle over a half circle for how full its context is, then
-  // the tokens, both colored by ctxColor.
+  // the tokens, all colored by ctxColor.
   ctxBadge(address, n, t, text = CTX_TEXT) {
     const share = ctxShare(n);
     const c = ctxColor(t, n);
@@ -1210,7 +1210,7 @@ export default class Spaces extends View {
       .gap(text < CTX_TEXT ? 3 : DETAIL_GAP)
       .tooltip(n == null ? "Context size not known yet" : `${n.toLocaleString()} tokens in context`)
       .child(h_flex().w(DETAIL_ICON).flex_none().justify_center().child(div().relative().flex_none().w(d.w).h(d.h).mb(2)
-        .child(paint(d.track, t.dim + "40"))
+        .child(paint(d.track, n == null ? t.dim + "40" : c))
         .child(paint(d.needle, c))
         .child(div().absolute().left(d.cx - 1.5).top(d.cy - 1.5).size(3).rounded_full().bg(c))))
       .when(Boolean(label), (el) => el.child(div().font_family("Menlo").text_size(text).text_color(c).child(label)));
