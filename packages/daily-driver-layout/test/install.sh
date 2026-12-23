@@ -33,7 +33,7 @@ mkdir -p "$old/layouts"
 cp herdr-modkit "$tmp/repo/"
 cp -R packages/daily-driver-layout/mods "$old/"
 cp packages/daily-driver-layout/agy-hooks.json "$old/"
-jq 'del(.global["cmd-shift-u"])' packages/daily-driver-layout/keys.json > "$old/keys.json"
+jq 'del(.global["cmd-shift-u"])' packages/daily-driver-layout/legacy-global-keys.json > "$old/keys.json"
 cp packages/daily-driver-layout/layouts/daily-driver-layout.json "$old/layouts/daily-driver.json"
 ln -s "$PWD/packages/daily-driver-layout" "${old}-layout"
 for mode in linked copied; do
@@ -71,18 +71,18 @@ for mod in daily-driver-new-space daily-driver-root-shell; do
   [ -L "$app/mods/$mod" ]
 done
 [ ! -e "$app/mods/quota-lab" ]
-jq -e --slurpfile expected packages/daily-driver-layout/keys.json '. == $expected[0]' "$app/keys.json" >/dev/null
+jq -e --slurpfile expected packages/daily-driver-layout/keys.json '. == ({"global":{"cmd-t":"tab.new"}} + $expected[0])' "$app/keys.json" >/dev/null
 hook=$(jq -r '."daily-driver-worktree-cwd".SessionStart[0].command' "$AGY_CONFIG_DIR/hooks.json")
 [ "$hook" = "\"$PWD/packages/daily-driver-layout/mods/daily-driver-sidebar/herdr-worktree-cwd.sh\"" ]
 [ -x "$app/mods/daily-driver-sidebar/herdr-worktree-cwd.sh" ]
 ./herdr-modkit remove daily-driver-layout >/dev/null
 [ ! -L "$layout" ]
 [ -L "$app/mods/agent-usage-gui" ]
-jq -e '.global == {"cmd-t":"tab.new"}' "$app/keys.json" >/dev/null
+jq -e '. == {"global":{"cmd-t":"tab.new"}}' "$app/keys.json" >/dev/null
 jq -e '. == {"other":{}}' "$AGY_CONFIG_DIR/hooks.json" >/dev/null
 ./herdr-modkit remove agent-usage-gui >/dev/null
 ./herdr-modkit install --copy daily-driver-layout >/dev/null
-jq -e '.global["cmd-t"] == "mod.open:daily-driver-root-shell"' "$app/keys.json" >/dev/null
+jq -e '.global["cmd-t"] == "tab.new" and .["layout:daily-driver-layout"]["cmd-t"] == "mod.open:daily-driver-root-shell"' "$app/keys.json" >/dev/null
 [ -f "$layout" ]
 [ ! -L "$layout" ]
 [ ! -L "$app/mods/daily-driver-sidebar" ]

@@ -25,20 +25,26 @@ cmp "$keys" "$tmp/original"
 [ -f "$HERDR_APP_HOME/layouts/daily-driver-layout.json" ]
 ./herdr-modkit install daily-driver-layout >/dev/null
 [ -f "$state/daily-driver-layout.keys.json" ]
-jq -e '.global == {"cmd-t":"mod.open:daily-driver-root-shell","cmd-n":"mod.open:daily-driver-new-space","cmd-shift-u":"mod.open:agent-usage-gui"} and .terminal["cmd-c"] == "copy"' "$keys" >/dev/null
+section=layout:daily-driver-layout
+legacy=packages/daily-driver-layout/legacy-global-keys.json
+# Shortcuts belong to the layout. Every other section is untouched.
+jq -e --arg s "$section" --slurpfile orig "$tmp/original" '
+  .[$s] == {"cmd-t":"mod.open:daily-driver-root-shell","cmd-n":"mod.open:daily-driver-new-space","cmd-shift-u":"mod.open:agent-usage-gui"}
+  and del(.[$s]) == $orig[0]' "$keys" >/dev/null
 # A default reinstall reapplies defaults but keeps the first backup.
-jq '.global["cmd-n"]="custom"' "$keys" > "$tmp/edit"
+cp "$state/daily-driver-layout.keys.json" "$tmp/backup"
+jq --arg s "$section" '.[$s]["cmd-n"]="custom"' "$keys" > "$tmp/edit"
 cp "$tmp/edit" "$keys"
 ./herdr-modkit install daily-driver-layout >/dev/null
-jq -e '.global["cmd-n"] == "mod.open:daily-driver-new-space"' "$keys" >/dev/null
-jq -e '.global["cmd-n"] == "space.new"' "$state/daily-driver-layout.keys.json" >/dev/null
+jq -e --arg s "$section" '.[$s]["cmd-n"] == "mod.open:daily-driver-new-space"' "$keys" >/dev/null
+cmp "$state/daily-driver-layout.keys.json" "$tmp/backup"
 
 # Opting out leaves the custom binding in place through removal.
 cp "$tmp/edit" "$keys"
 ./herdr-modkit install daily-driver-layout --no-hotkeys >/dev/null
 cmp "$keys" "$tmp/edit"
 ./herdr-modkit remove daily-driver-layout >/dev/null
-jq -e --slurpfile orig "$tmp/original" '. == ($orig[0] | .global["cmd-n"]="custom")' "$keys" >/dev/null
+jq -e --arg s "$section" --slurpfile orig "$tmp/original" '. == ($orig[0] | .[$s]={"cmd-n":"custom"})' "$keys" >/dev/null
 [ -f "$HERDR_APP_HOME/mods/agent-usage-gui/mod.json" ]
 [ ! -e "$HERDR_APP_HOME/layouts/daily-driver-layout.json" ]
 
@@ -47,7 +53,7 @@ for action in upgrade remove; do
   mkdir -p "$state" "$HERDR_APP_HOME/.cellar"
   echo '{"global":{"cmd-n":"space.new","cmd-t":null}}' > "$state/daily-driver.keys.json"
   echo '{"global":{"cmd-shift-u":"previous"}}' > "$HERDR_APP_HOME/.cellar/agent-usage-gui.keys.json"
-  jq '.terminal={"cmd-c":"copy"}' packages/daily-driver-layout/keys.json > "$keys"
+  jq '.terminal={"cmd-c":"copy"}' "$legacy" > "$keys"
   if [ "$action" = upgrade ]; then ./herdr-modkit install daily-driver-layout >/dev/null; fi
   ./herdr-modkit remove daily-driver-hotkeys >/dev/null
   jq -e --slurpfile orig "$tmp/original" '. == $orig[0]' "$keys" >/dev/null
@@ -55,7 +61,7 @@ done
 # Upgrade from the standalone package and from a partial layout backup.
 for previous in daily-driver-hotkeys daily-driver-layout; do
   jq '.global["cmd-t"]=null | del(.terminal)' "$tmp/original" > "$state/$previous.keys.json"
-  jq '.terminal={"cmd-c":"copy"}' packages/daily-driver-layout/keys.json > "$keys"
+  jq '.terminal={"cmd-c":"copy"}' "$legacy" > "$keys"
   if [ "$previous" = daily-driver-layout ]; then
     echo '{"global":{"cmd-n":"space.new","cmd-t":null}}' > "$state/$previous.keys.json"
     echo '{"global":{"cmd-shift-u":"previous"}}' > "$state/agent-usage-gui.keys.json"
@@ -65,6 +71,20 @@ for previous in daily-driver-hotkeys daily-driver-layout; do
   ./herdr-modkit install daily-driver-layout >/dev/null
   ./herdr-modkit remove daily-driver-layout >/dev/null
   jq -e --slurpfile orig "$tmp/original" '. == $orig[0]' "$keys" >/dev/null
+done
+# Moving global shortcuts to the layout restores the originals and keeps edits.
+for action in upgrade remove; do
+  jq '.global["cmd-t"]=null | del(.terminal)' "$tmp/original" > "$state/daily-driver-layout.keys.json"
+  jq '.terminal={"cmd-c":"copy"} | .global["cmd-t"]="custom"' "$legacy" > "$keys"
+  if [ "$action" = upgrade ]; then
+    ./herdr-modkit install daily-driver-layout >/dev/null
+    jq -e --arg s "$section" --slurpfile orig "$tmp/original" --slurpfile new packages/daily-driver-layout/keys.json '
+      . == (($orig[0] | .global["cmd-t"]="custom") + $new[0])' "$keys" >/dev/null
+    jq -e 'has("global") | not' "$state/daily-driver-layout.keys.json" >/dev/null
+  fi
+  ./herdr-modkit remove daily-driver-layout >/dev/null
+  jq -e --slurpfile orig "$tmp/original" '. == ($orig[0] | .global["cmd-t"]="custom")' "$keys" >/dev/null
+  [ ! -e "$state/daily-driver-layout.keys.json" ]
 done
 cp "$tmp/original" "$keys"
 ./herdr-modkit install --copy daily-driver-layout --no-hotkeys >/dev/null

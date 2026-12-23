@@ -200,8 +200,9 @@ add_keys() {
 
 # Undo add_keys: each key still bound as the package left it goes back to its
 # saved binding, or is unbound. Keys you've rebound since are left alone.
+# $2 is the keys file the package was installed with.
 remove_keys() {
-  name=$1; pkeys="$2/keys.json"; ukeys="$APP/keys.json"; saved="$STATE/$name.keys.json"
+  name=$1; pkeys=$2; ukeys="$APP/keys.json"; saved="$STATE/$name.keys.json"
   [ -f "$pkeys" ] && [ -f "$ukeys" ] || return 0
   command -v jq >/dev/null || die "$name bound keys, and unbinding them needs jq (brew install jq)"
   [ -f "$saved" ] || saved=/dev/null
@@ -209,10 +210,12 @@ remove_keys() {
   jq --slurpfile p "$pkeys" --slurpfile s "$saved" '
     reduce ($p[0] | to_entries[]) as $sec (.;
       reduce ($sec.value | to_entries[]) as $k (.;
-        if ($s[0][$sec.key] | has($k.key)) and .[$sec.key][$k.key] == $k.value then
+        if ($s[0][$sec.key] // {} | has($k.key)) and .[$sec.key][$k.key] == $k.value then
           ($s[0][$sec.key][$k.key]) as $old
           | if $old == null then del(.[$sec.key][$k.key]) else .[$sec.key][$k.key] = $old end
-        else . end))
+        else . end)
+      # Drop a layout section once it is empty.
+      | if ($sec.key | startswith("layout:")) and .[$sec.key] == {} then del(.[$sec.key]) else . end)
   ' "$ukeys" > "$tmp"
   cat "$tmp" > "$ukeys"
   rm -f "$tmp" "$STATE/$name.keys.json"
@@ -223,11 +226,17 @@ remove_keys() {
 
 # Older installs backed up subsets of the three shortcuts separately.
 # Restore only keys present in each backup before taking a combined one.
+# Shortcuts used to be global. A backup with a "global" section is from then,
+# so undo it against the bindings those versions installed.
 restore_bundled_keys() (
   migrate_keys "$1"
-  if [ -f "$STATE/$1.keys.json" ]; then
-    remove_keys "$1" "$ROOT/packages/daily-driver-layout"
+  saved="$STATE/$1.keys.json"
+  [ -f "$saved" ] || return 0
+  bundled="$ROOT/packages/daily-driver-layout/keys.json"
+  if jq -e 'has("global")' "$saved" >/dev/null; then
+    bundled="$ROOT/packages/daily-driver-layout/legacy-global-keys.json"
   fi
+  remove_keys "$1" "$bundled"
 )
 
 restore_all_bundled_keys() {
@@ -321,10 +330,10 @@ install_one() (
     if [ "$no_hotkeys" = 0 ]; then
       migrate_keys "$name"
       if [ "$name" = daily-driver-layout ]; then
-        # Older layout backups lack Cmd+Shift+U. Keep a complete backup
-        # across reinstalls, even if the user has since edited a shortcut.
+        # Undo global shortcuts from older installs before binding them to
+        # the layout. Keep a current backup across reinstalls.
         saved="$STATE/$name.keys.json"
-        if [ ! -f "$saved" ] || ! jq -e '.global | has("cmd-shift-u")' "$saved" >/dev/null; then
+        if [ ! -f "$saved" ] || jq -e 'has("global")' "$saved" >/dev/null; then
           restore_all_bundled_keys
         fi
       fi
@@ -401,7 +410,7 @@ remove_pkg() {
       daily-driver|agent-usage-gui) restore_bundled_keys "$name" ;;
       *)
         migrate_keys "$name"
-        if [ -f "$STATE/$name.keys.json" ]; then remove_keys "$name" "$dir"; fi ;;
+        if [ -f "$STATE/$name.keys.json" ]; then remove_keys "$name" "$dir/keys.json"; fi ;;
     esac
     if [ -f "$dir/claude-hooks.json" ]; then hooks_remove "$dir"; fi
     if [ -f "$dir/agy-hooks.json" ]; then agy_hooks_remove "$ROOT/packages/$name"; fi
