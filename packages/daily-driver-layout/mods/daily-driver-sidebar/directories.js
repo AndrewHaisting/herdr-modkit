@@ -94,16 +94,10 @@ export function moveTo(order, from, to) {
   return out;
 }
 
-// Rows in `order`, each worktree under its main checkout when that's listed too.
-export function nestWorktrees(dirs, order) {
+// Directory order is independent of which other checkouts are visible.
+export function orderDirectories(dirs, order) {
   const rank = new Map(order.map((id, i) => [id, i]));
-  const list = [...dirs].sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity) || 0);
-  const mains = new Set(list.filter((d) => d.g && !d.g.linked).map((d) => d.g.repo));
-  const nested = (d) => Boolean(d.g?.linked && mains.has(d.g.repo));
-  return list.filter((d) => !nested(d)).flatMap((d) => {
-    const kids = d.g && !d.g.linked ? list.filter((k) => nested(k) && k.g.repo === d.g.repo) : [];
-    return [{ d, tree: null }, ...kids.map((k, n) => ({ d: k, tree: n === kids.length - 1 ? "└─" : "├─" }))];
-  });
+  return [...dirs].sort((a, b) => (rank.get(a.id) ?? Infinity) - (rank.get(b.id) ?? Infinity));
 }
 
 // A row can still show the previous checkout while Git checks the reported root.

@@ -3,8 +3,8 @@
 //
 // Rows come from live folders, not from Herdr's spaces: a terminal that changes directory
 // moves under the one it's now in, and a directory goes when nothing runs there. Inside Git
-// a row is the checkout, so a subfolder stays under its repo; worktrees sit under their main
-// checkout. The terminals' real spaces and tabs don't change (see directories.js).
+// each checkout gets its own row, including all its subfolders.
+// The terminals' real spaces and tabs don't change (see directories.js).
 // Grouped by machine when more than one is known. After a directory's name, its branch and
 // "N behind origin" when local main lags origin's (fetched every 5 minutes); under each
 // agent, its branch and drift from local main. Click to fold or open a directory, drag to
@@ -13,7 +13,7 @@
 import { View, div, svg, image, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { home, checking, readTextFile, spaces, machines, panes, agents, terminals, focused, setAgentOrder, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
-import { base, folderLabel, groupByDirectory, keepOrder, moveTo, nestWorktrees, placeKey, reportedRoots } from "./directories.js";
+import { base, folderLabel, groupByDirectory, keepOrder, moveTo, orderDirectories, placeKey, reportedRoots } from "./directories.js";
 
 // + buttons: this computer asks for a folder (mods/daily-driver-new-space); other machines as before.
 const newSpace = (m) => m ? run("space.new", { machine: m }) : openOverlay({ mod: "daily-driver-new-space", kind: "dialog", width: 260, height: 56, props: { local: true } });
@@ -279,7 +279,6 @@ function find(node, id) {
 // The sidebar's rail goes by its width, not a flag: dragging its edge narrows it too.
 const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 
-const rowHeight = ({ tree }) => (tree ? 28 : 30);
 const RAIL_CELL = 32;
 // A directory's name and its git tail never shrink below this, so a short one ("api")
 // stays readable instead of turning into an ellipsis next to a long branch.
@@ -830,7 +829,7 @@ export default class Spaces extends View {
     openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.whole } } });
   }
 
-  // Directories in order, each worktree under its main checkout's.
+  // Directories in saved order.
   ordered() {
     const { items, kept } = this.running();
     const now = Date.now();
@@ -844,7 +843,11 @@ export default class Spaces extends View {
     this.heldOn = new Set(held.map((i) => machineOf.get(i.space)));
     this.dirOrder = keepOrder(this.dirOrder, dirs.map((d) => d.id));
     this.markActive(dirs);
-    const rows = nestWorktrees(dirs, this.dirOrder).map(({ d, tree }, i) => ({ w: d, i, g: d.g, tree }));
+    // Show base-branch lag on the main checkout when present, as before.
+    const mains = new Set(dirs.filter((d) => d.g && !d.g.linked).map((d) => d.g.repo));
+    const rows = orderDirectories(dirs, this.dirOrder).map((w, i) => ({
+      w, i, g: w.g, showBehind: !w.g?.linked || !mains.has(w.g.repo),
+    }));
     this.rowIds = rows.map((r) => r.w.id);
     this.publish(dirs);
     return rows;
@@ -965,9 +968,9 @@ export default class Spaces extends View {
   }
 
   // After a checkout's name: its branch, and "3 behind origin" when local main has fallen
-  // behind origin's. Worktree rows leave that to their checkout's row.
-  gitTail(g, tree, t) {
-    const n = !tree && g.base ? g.mainBehind : 0;
+  // behind origin's.
+  gitTail(g, showBehind, t) {
+    const n = showBehind && g.base ? g.mainBehind : 0;
     return h_flex()
       .flex_1()
       .min_w(0)
@@ -1112,15 +1115,15 @@ export default class Spaces extends View {
     const top = this.arranged(r.w);
     this.agShown.set(r.w.id, top.map((a) => a.address));
     return top.flatMap((a) => {
-      if (a.shell) return [{ sh: a, w: r.w, tree: r.tree }];
+      if (a.shell) return [{ sh: a, w: r.w }];
       const subs = agentTree(this.allTerms, a.address);
-      const entry = { ag: a, w: r.w, tree: r.tree, subs };
+      const entry = { ag: a, w: r.w, subs };
       if (this.agFolded.has(a.address)) return [entry];
-      return [entry, ...subs.map((s) => ({ sub: s, w: r.w, tree: r.tree }))];
+      return [entry, ...subs.map((s) => ({ sub: s, w: r.w }))];
     });
   }
 
-  agentRow({ ag: a, w, tree, subs }, t) {
+  agentRow({ ag: a, w, subs }, t) {
     const g = a.gitKey ? this.git[a.gitKey] : null;
     const iconSize = g ? AGENT_ICON : AGENT_ICON_SM;
     const pic = agentIcon(a, iconSize, t.foreground) ?? div().size(iconSize).flex_none();
@@ -1157,7 +1160,7 @@ export default class Spaces extends View {
     const f = this.focusNow;
     const sel = Boolean(f) && (f.pane ? f.pane === a.pane : f.agent ? f.agent === a.address : f.tab === a.tab);
     return this.draggable(v_flex().id(`ag-${a.address}`), w, a.address, t)
-      .pl(tree ? 38 : 20)
+      .pl(20)
       .pr(8)
       .h(g ? 42 : 26)
       .py(g ? 2 : 1)
@@ -1217,14 +1220,14 @@ export default class Spaces extends View {
   }
 
   // A terminal with no agent in it: dimmer than an agent. Its directory's row has the branch.
-  shellRow({ sh, w, tree }, t) {
+  shellRow({ sh, w }, t) {
     const pic = sh.program?.icon && !sh.program.shell
       ? agentIcon(sh, 14, t.muted)
       : svg("mods/workspace-chrome/terminal.svg").size(14).flex_none().text_color(t.dim);
     const f = this.focusNow;
     const sel = Boolean(f) && (f.pane ? f.pane === sh.pane : f.terminal === sh.address);
     return this.draggable(v_flex().id(`sh-${sh.address}`), w, sh.address, t)
-      .pl(tree ? 52 : 34)
+      .pl(34)
       .pr(8)
       .h(26)
       .py(1)
@@ -1263,7 +1266,7 @@ export default class Spaces extends View {
         .when(d.removed > 0, (row) => row.child(div().text_color(t.ansi1).child(`\u2212${d.removed}`)))));
   }
 
-  subRow({ sub: s, tree }, t) {
+  subRow({ sub: s }, t) {
     const k = s.t;
     const st = kidStatus(k, this.listed);
     const pic = agentIcon(k, 13, t.foreground);
@@ -1271,7 +1274,7 @@ export default class Spaces extends View {
     const n = this.ctx[k.address];
     return h_flex()
       .id(`ag-sub-${k.address}`)
-      .pl(tree ? 58 : 40)
+      .pl(40)
       .pr(8)
       .h(24)
       .flex_none()
@@ -1349,14 +1352,14 @@ export default class Spaces extends View {
       .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none());
   }
 
-  row({ w, i, g, tree, kids = 0 }, t) {
+  row({ w, i, g, showBehind, kids = 0 }, t) {
     const fromIndex = this.pressed === null ? -1 : this.rowIds.indexOf(this.pressed);
     const label = folderLabel(w.dir, w.machine ? null : home());
     return v_flex()
       .relative()
       .id(`dir-${w.id}`)
       .px(8)
-      .h(rowHeight({ tree }))
+      .h(30)
       .flex_none()
       .justify_center()
       .rounded(8)
@@ -1398,9 +1401,8 @@ export default class Spaces extends View {
         h_flex()
           .gap(9)
           .items_center()
-          .when(Boolean(tree), el => el.pl(22))
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).tooltip(w.dir || "~").child(label))
-          .child(g ? this.gitTail(g, tree, t) : div().flex_1())
+          .child(g ? this.gitTail(g, showBehind, t) : div().flex_1())
           .when(kids > 0, (el) => el.child(this.foldControl(w, kids, t))),
       );
   }
