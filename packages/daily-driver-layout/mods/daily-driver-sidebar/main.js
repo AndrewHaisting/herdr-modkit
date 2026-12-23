@@ -15,7 +15,7 @@ import { View, div, svg, image, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { home, checking, readTextFile, spaces, machines, panes, agents, terminals, focused, setAgentOrder, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
 import { base, folderLabel, groupByDirectory, keepOrder, moveTo, orderDirectories, placeKey, projectRoot, reportedRoots } from "./directories.js";
-import { modelInfo, modelLabel } from "./models.js";
+import { modelInfo, modelLabel, nextModel } from "./models.js";
 
 // + buttons: this computer asks for a folder (mods/daily-driver-new-space); other machines as before.
 const newSpace = (m) => m ? run("space.new", { machine: m }) : openOverlay({ mod: "daily-driver-new-space", kind: "dialog", width: 260, height: 56, props: { local: true } });
@@ -51,6 +51,7 @@ function duration(ms) {
 //   the last PLANNER_RESPONSE in its transcript.
 // Codex keeps its model and effort on another line, the last "turn_context", printed as
 //   "md-<pid> <json>". Claude's usage line has both already.
+// "id-<pid> <session>" tells one session from the next in the same terminal.
 // printf, not echo: sh's echo would expand the \\n escapes inside the JSON.
 const CTX_SCRIPT = `for arg in "$@"; do
   kind=\${arg%%:*}; pid=\${arg#*:}; u=
@@ -123,7 +124,7 @@ if len(chats) == 1:
       m=$(tail -c 4000000 "$t" 2>/dev/null | grep '"type":"turn_context"' | tail -1)
       # It's written as a turn starts, so a long turn can push it out of the tail.
       [ -n "$m" ] || m=$(grep '"type":"turn_context"' "$t" 2>/dev/null | tail -1)
-      printf 'md-%s %s\\n' "$pid" "$m"
+      printf 'md-%s %s\\nid-%s %s\\n' "$pid" "$m" "$pid" "$t"
     fi
     [ -n "$t" ] && u=$(tail -c 4000000 "$t" 2>/dev/null | grep '"type":"token_count"' | grep '"last_token_usage":{' | tail -1)
   elif [ "$kind" = opencode ]; then
@@ -139,9 +140,11 @@ if len(chats) == 1:
       ORDER BY seq DESC LIMIT 1" 2>/dev/null)
   elif [ "$kind" = agy ]; then
     d=$(lsof -p "$pid" -Fn 2>/dev/null | sed -n 's#^n\\(.*/brain/[0-9a-f-]\\{36\\}\\)$#\\1#p' | head -1)
+    [ -n "$d" ] && printf 'id-%s %s\\n' "$pid" "$d"
     [ -n "$d" ] && u=$(tail -c 4000000 "$d/.system_generated/logs/transcript.jsonl" 2>/dev/null | grep '"PLANNER_RESPONSE"' | tail -1)
   else
     sid=$(grep -o '"sessionId":"[^"]*"' "$HOME/.claude/sessions/$pid.json" 2>/dev/null | head -1 | cut -d'"' -f4)
+    [ -n "$sid" ] && printf 'id-%s %s\\n' "$pid" "$sid"
     t=; [ -n "$sid" ] && t=$(ls "$HOME"/.claude/projects/*/"$sid".jsonl 2>/dev/null | head -1)
     [ -n "$t" ] && u=$(tail -c 4000000 "$t" | grep -e '"type":"assistant"' -e '"subtype":"compact_boundary"' | grep -e '"usage"' -e '"subtype":"compact_boundary"' | grep -v '"isSidechain":true' | grep -v '"isApiErrorMessage":true' | grep -v '"model":"<synthetic>"' | tail -1)
   fi
@@ -400,7 +403,7 @@ export default class Spaces extends View {
     this.agOver = null; // address of the agent row it would land on
     if (!checking()) cx.timer.every(30000, (cx) => cx.notify()); // keeps the "5m" ages fresh
     this.ctx = {}; // agent address -> tokens in its context window
-    this.models = {}; // agent address -> { model, effort } of its last turn
+    this.models = {}; // agent address -> its last turn's model (see nextModel)
     this.ctxSeen = {}; // agent address -> { status, at } at the last look
     this.dials = new Map(); // needle step -> the context dial's paths
     if (!checking()) {
@@ -463,8 +466,6 @@ export default class Spaces extends View {
       return a.kind === "codex" && !a.on && now - seen.at > 30000;
     });
     if (!due.length) return;
-    // Another agent in the same terminal: the last one's model isn't its own.
-    for (const a of due) if (this.ctxSeen[a.address] && this.ctxSeen[a.address].kind !== a.kind) delete this.models[a.address];
     for (const a of due) this.ctxSeen[a.address] = { kind: a.kind, status: a.status, at: now };
     this.ctxBusy = true;
     cx.spawn(async (cx) => {
@@ -516,13 +517,15 @@ export default class Spaces extends View {
               try { trees.set(line.slice(3, sp), JSON.parse(line.slice(sp + 1))); } catch {}
             }
             const models = new Map();
+            const sessions = new Map();
             const byPid = new Map(r.stdout.split("\n").filter(Boolean).map((l) => {
               const sp = l.indexOf(" ");
+              if (l.startsWith("id-")) sessions.set(l.slice(3, sp), l.slice(sp + 1));
               const info = sp < 0 ? null : modelInfo(l.slice(sp + 1));
               if (info) models.set(l.slice(0, sp).replace(/^md-/, ""), info);
               return sp < 0 ? [l, null] : [l.slice(0, sp), contextTokens(l.slice(sp + 1))];
             }));
-            for (const { a, pid } of items) {
+            for (const { a, pid, title } of items) {
               if (!on && a.kind === "codex") {
                 const tree = trees.get(pid) || null;
                 if (JSON.stringify(this.codexTrees[a.address] ?? null) !== JSON.stringify(tree)) {
@@ -530,9 +533,13 @@ export default class Spaces extends View {
                   changed = true;
                 }
               }
-              // No model on the line (just compacted, no turn yet): keep the last one known.
-              const model = models.get(pid);
-              if (model && modelLabel(model) !== modelLabel(this.models[a.address])) { this.models[a.address] = model; changed = true; }
+              // OpenCode's session is looked up by its title.
+              const session = sessions.get(pid) ?? (a.kind === "opencode" ? title : "");
+              const last = this.models[a.address];
+              const model = nextModel(last, { kind: a.kind, pid, session, info: models.get(pid) });
+              if (modelLabel(model) !== modelLabel(last)) changed = true;
+              if (model) this.models[a.address] = model;
+              else delete this.models[a.address];
               const n = byPid.get(pid) ?? null;
               if (n == null) {
                 if (this.ctx[a.address] != null) {
