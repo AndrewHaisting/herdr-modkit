@@ -15,7 +15,7 @@ A custom herdr layout that removes tabs and makes the sidebar the main navigatio
 
 ## Supported features
 ### Directories, not Spaces
-The idea of "Spaces" in herdr always confused me. Instead, the custom sidebar groups terminals and agents by the directory they are running in.
+The idea of "Spaces" in herdr always confused me. Instead, the custom sidebar groups terminals and agents by the repo or directory they are running in.
 ### No Tabs
 Opinionated navigation: the sidebar holds all the open agents, so we don't need tabs.
 ### Agent Usage GUI
@@ -66,7 +66,7 @@ These shortcuts only work while Daily Driver Layout is active. Your other layout
 | Shortcut | Action |
 | --- | --- |
 | **Cmd+N** | Pick a folder for a new Herdr space. |
-| **Cmd+T** | Open a shell in the focused terminal’s reported worktree, Git checkout root or current folder. |
+| **Cmd+T** | Open a shell in the focused terminal’s main checkout root or current folder. |
 | **Cmd+Shift+U** | Open the Agent Usage dashboard. |
 
 To leave your current bindings untouched, including any shortcuts already installed, run
