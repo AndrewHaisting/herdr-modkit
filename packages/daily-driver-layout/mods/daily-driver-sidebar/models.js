@@ -22,3 +22,12 @@ export function modelInfo(line) {
 
 // "opus-5.6-medium"
 export const modelLabel = (info) => (info ? [modelName(info.model), info.effort].filter(Boolean).join("-") : "");
+
+// What to show after a look at an agent. Without a model in its log (just compacted, log not
+// found) the last one stays, but only for the same session: a new one may run another model.
+export function nextModel(last, { kind, pid, session, info }) {
+  const same = Boolean(last) && last.kind === kind && last.pid === pid
+    && (!session || !last.session || last.session === session);
+  const { model, effort } = info ?? (same ? last : {});
+  return model ? { model, effort, kind, pid, session: session || (same ? last.session : "") } : null;
+}

@@ -63,3 +63,15 @@ test("finds a Codex turn's model behind more output than the tail holds", { skip
     hold(put(codexLog, lines(turn("gpt-6"), turn("gpt-6.3-astra"), ...Array(45).fill(output))));
   })) assert.equal(modelLabel(modelInfo(out.get(`md-${pid}`))), "gpt-6.3-astra-low");
 });
+
+test("names the session, with or without a turn in it", { skip: !has("lsof") }, (t) => {
+  for (const out of look(t, `claude:${pid}`, ({ put }) => {
+    put(`.claude/sessions/${pid}.json`, JSON.stringify({ pid, sessionId: "s1" }));
+    put(".claude/projects/p/s1.jsonl", lines({ type: "user" }));
+  })) {
+    assert.equal(out.get(`id-${pid}`), "s1");
+    assert.equal(modelInfo(out.get(String(pid))), null);
+  }
+  for (const out of look(t, `codex:${pid}::`, ({ put, hold }) => hold(put(codexLog, lines(turn("gpt-6"))))))
+    assert.match(out.get(`id-${pid}`), /rollout-.*[.]jsonl$/);
+});

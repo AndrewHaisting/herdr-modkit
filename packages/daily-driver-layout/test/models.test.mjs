@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { modelInfo, modelLabel, modelName } from "../mods/daily-driver-sidebar/models.js";
+import { modelInfo, modelLabel, modelName, nextModel } from "../mods/daily-driver-sidebar/models.js";
 
 test("shortens Claude model ids and keeps the rest", () => {
   assert.equal(modelName("claude-opus-5-6"), "opus-5.6");
@@ -25,4 +25,16 @@ test("shows the model alone without an effort, and nothing without a model", () 
   assert.equal(modelInfo(JSON.stringify({ type: "system", subtype: "compact_boundary" })), null);
   assert.equal(modelInfo(""), null);
   assert.equal(modelLabel(null), "");
+});
+
+test("keeps the model through a compaction, not into another session", () => {
+  const at = { kind: "claude", pid: "1", session: "a" };
+  const last = nextModel(undefined, { ...at, info: { model: "claude-opus-5-6", effort: "medium" } });
+  const label = (seen) => modelLabel(nextModel(last, { ...at, ...seen }));
+  assert.equal(label({}), "opus-5.6-medium");
+  assert.equal(label({ session: "" }), "opus-5.6-medium"); // the lookup failed
+  assert.equal(label({ session: "b" }), "");
+  assert.equal(label({ pid: "2", session: "" }), "");
+  assert.equal(label({ kind: "codex", session: "" }), "");
+  assert.equal(label({ session: "b", info: { model: "claude-haiku-5-5", effort: null } }), "haiku-5.5");
 });
