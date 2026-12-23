@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { folderLabel, groupByDirectory, keepOrder, moveTo, nestWorktrees, placeKey, reportedRoots } from "../mods/daily-driver-sidebar/directories.js";
+import { folderLabel, groupByDirectory, keepOrder, moveTo, orderDirectories, placeKey, reportedRoots } from "../mods/daily-driver-sidebar/directories.js";
 
 const repo = (top, extra = {}) => ({ top, repo: `${top}/.git`, linked: false, branch: "main", ...extra });
 const git = {
@@ -81,15 +81,17 @@ test("a directory shows its most urgent status", () => {
   assert.equal(dirs[0].status, "blocked");
 });
 
-test("worktrees nest under a listed main checkout, and stand alone without one", () => {
+test("a linked worktree keeps its own position when the main checkout appears", () => {
   const spaces = [space("s1")];
-  const rows = (items) => {
-    const { dirs } = group({ spaces, items });
-    return nestWorktrees(dirs, dirs.map((d) => d.id)).map((r) => [r.d.dir, r.tree]);
-  };
   const fix = item("t1", "s1", "/w/app-fix");
-  assert.deepEqual(rows([fix, item("t2", "s1", "/w/api"), item("t3", "s1", "/w/app")]), [["/w/api", null], ["/w/app", null], ["/w/app-fix", "└─"]]);
-  assert.deepEqual(rows([fix]), [["/w/app-fix", null]]);
+  const api = item("t2", "s1", "/w/api");
+  const main = item("t3", "s1", "/w/app");
+  const order = [fix.place, api.place, main.place];
+  const rows = (items, ids = order) =>
+    orderDirectories(group({ spaces, items }).dirs, ids).map((d) => d.dir);
+  assert.deepEqual(rows([api, fix]), ["/w/app-fix", "/w/api"]);
+  assert.deepEqual(rows([main, api, fix]), ["/w/app-fix", "/w/api", "/w/app"]);
+  assert.deepEqual(rows([main, api, fix], moveTo(order, fix.place, main.place)), ["/w/api", "/w/app", "/w/app-fix"]);
 });
 
 test("order survives a directory going away and coming back", () => {
