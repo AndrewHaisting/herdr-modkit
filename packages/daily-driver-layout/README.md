@@ -59,7 +59,7 @@ When `$HC_TERMINAL_ID` is set, follow these preferences.
 
 ## Supported hotkeys
 
-The first install saves your existing bindings and applies these shortcuts **across all Herdr layouts**. Reinstalling reapplies the shortcuts and **overwrites later edits without saving them**. Use `--no-hotkeys` to keep your edits.
+These shortcuts only work while Daily Driver Layout is active. Your other layouts keep their own bindings. If an older version applied them to every layout, reinstall to limit them to this one. Reinstalling reapplies the shortcuts and **overwrites later edits without saving them**. Use `--no-hotkeys` to keep your edits.
 
 | Shortcut | Action |
 | --- | --- |
