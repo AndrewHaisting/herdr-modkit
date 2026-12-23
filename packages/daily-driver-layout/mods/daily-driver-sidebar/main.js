@@ -119,7 +119,12 @@ if len(chats) == 1:
     if [ "$0" = local-sidebar ] && [ -n "$t" ] && [ -f "$helper" ]; then
       python3 -I "$helper" "$pid" "$t" 2>/dev/null
     fi
-    [ -n "$t" ] && printf 'md-%s %s\\n' "$pid" "$(tail -c 4000000 "$t" 2>/dev/null | grep '"type":"turn_context"' | tail -1)"
+    if [ -n "$t" ]; then
+      m=$(tail -c 4000000 "$t" 2>/dev/null | grep '"type":"turn_context"' | tail -1)
+      # It's written as a turn starts, so a long turn can push it out of the tail.
+      [ -n "$m" ] || m=$(grep '"type":"turn_context"' "$t" 2>/dev/null | tail -1)
+      printf 'md-%s %s\\n' "$pid" "$m"
+    fi
     [ -n "$t" ] && u=$(tail -c 4000000 "$t" 2>/dev/null | grep '"type":"token_count"' | grep '"last_token_usage":{' | tail -1)
   elif [ "$kind" = opencode ]; then
     match=\${pid#*:}; pid=\${pid%%:*}

@@ -53,3 +53,13 @@ test("reads the model from an Antigravity log", { skip: !has("lsof") }, (t) => {
     hold(path.join(home, ".gemini/antigravity-cli/brain", id));
   })) assert.equal(modelLabel(modelInfo(out.get(String(pid)))), "gemini-4-neon-high");
 });
+
+const codexLog = ".codex/sessions/2026/12/23/rollout-2026-12-23T00-00-00-0a1b2c3d-0000-4000-8000-000000000000.jsonl";
+const turn = (model) => ({ type: "turn_context", payload: { model, effort: "low" } });
+
+test("finds a Codex turn's model behind more output than the tail holds", { skip: !has("lsof") }, (t) => {
+  const output = { type: "response_item", payload: "x".repeat(100000) };
+  for (const out of look(t, `codex:${pid}::`, ({ put, hold }) => {
+    hold(put(codexLog, lines(turn("gpt-6"), turn("gpt-6.3-astra"), ...Array(45).fill(output))));
+  })) assert.equal(modelLabel(modelInfo(out.get(`md-${pid}`))), "gpt-6.3-astra-low");
+});
