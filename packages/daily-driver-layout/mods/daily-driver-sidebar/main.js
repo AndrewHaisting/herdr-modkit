@@ -7,13 +7,15 @@
 // The terminals' real spaces and tabs don't change (see directories.js).
 // Grouped by machine when more than one is known. After a directory's name,
 // "N behind origin" when local main lags origin's (fetched every 5 minutes); under each
-// agent, its branch and drift from local main. Click to fold or open a directory, drag to
-// reorder, right-click for its space's menu when it is exactly one space.
+// agent, its context, model and effort, then its branch and drift from local main. Click to
+// fold or open a directory, drag to reorder, right-click for its space's menu when it is
+// exactly one space.
 
 import { View, div, svg, image, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { home, checking, readTextFile, spaces, machines, panes, agents, terminals, focused, setAgentOrder, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
 import { base, folderLabel, groupByDirectory, keepOrder, moveTo, orderDirectories, placeKey, projectRoot, reportedRoots } from "./directories.js";
+import { modelInfo, modelLabel } from "./models.js";
 
 // + buttons: this computer asks for a folder (mods/daily-driver-new-space); other machines as before.
 const newSpace = (m) => m ? run("space.new", { machine: m }) : openOverlay({ mod: "daily-driver-new-space", kind: "dialog", width: 260, height: 56, props: { local: true } });
@@ -47,6 +49,8 @@ function duration(ms) {
 //   (formerNames lists earlier ones after it).
 // agy: the conversation folder it holds open (~/.gemini/antigravity-cli/brain/<id>),
 //   the last PLANNER_RESPONSE in its transcript.
+// Codex keeps its model and effort on another line, the last "turn_context", printed as
+//   "md-<pid> <json>". Claude's usage line has both already.
 // printf, not echo: sh's echo would expand the \\n escapes inside the JSON.
 const CTX_SCRIPT = `for arg in "$@"; do
   kind=\${arg%%:*}; pid=\${arg#*:}; u=
@@ -115,6 +119,7 @@ if len(chats) == 1:
     if [ "$0" = local-sidebar ] && [ -n "$t" ] && [ -f "$helper" ]; then
       python3 -I "$helper" "$pid" "$t" 2>/dev/null
     fi
+    [ -n "$t" ] && printf 'md-%s %s\\n' "$pid" "$(tail -c 4000000 "$t" 2>/dev/null | grep '"type":"turn_context"' | tail -1)"
     [ -n "$t" ] && u=$(tail -c 4000000 "$t" 2>/dev/null | grep '"type":"token_count"' | grep '"last_token_usage":{' | tail -1)
   elif [ "$kind" = opencode ]; then
     match=\${pid#*:}; pid=\${pid%%:*}
@@ -180,11 +185,18 @@ const CTX_EVERY = 8000;
 // full at 200k, green, yellow from 150k, red from 180k, dim when unknown.
 const ctxColor = (t, n) => (n == null ? t.dim : n >= 180000 ? t.ansi1 : n >= 150000 ? t.ansi3 : t.ansi2);
 const ctxShare = (n) => (n == null ? 0 : Math.min(1, n / 200000));
-// An agent row's icon, beside its title and branch lines, and the context dial's scale.
+// An agent row's icon, beside its title and detail lines, with the same space on both sides.
 const AGENT_ICON = 27.5;
-const AGENT_ICON_SM = 17;
-const DIAL = 1.25;
-const SUB_DIAL = 1;
+const AGENT_PAD = 14;
+// An agent row: its title and context lines, and a branch line inside Git.
+const DETAIL_H = 17;
+const agentHeight = (g) => 42 + (g ? DETAIL_H : 0);
+// The context dial and the branch icon share a slot, so the text after them lines up.
+const DETAIL_ICON = 16;
+const DETAIL_GAP = 5;
+// Context and model text, on an agent's row and a sub-agent's.
+const CTX_TEXT = 11.25 * FS;
+const SUB_CTX_TEXT = 9 * FS;
 
 function agentIcon(agent, size, color) {
   const kind = ctxKind(agent);
@@ -383,6 +395,7 @@ export default class Spaces extends View {
     this.agOver = null; // address of the agent row it would land on
     if (!checking()) cx.timer.every(30000, (cx) => cx.notify()); // keeps the "5m" ages fresh
     this.ctx = {}; // agent address -> tokens in its context window
+    this.models = {}; // agent address -> { model, effort } of its last turn
     this.ctxSeen = {}; // agent address -> { status, at } at the last look
     this.dials = new Map(); // needle step -> the context dial's paths
     if (!checking()) {
@@ -435,6 +448,7 @@ export default class Spaces extends View {
     const live = new Set(list.map((a) => a.address));
     for (const k of Object.keys(this.ctx)) if (!live.has(k)) delete this.ctx[k];
     for (const k of Object.keys(this.ctxSeen)) if (!live.has(k)) delete this.ctxSeen[k];
+    for (const k of Object.keys(this.models)) if (!live.has(k)) delete this.models[k];
     const codex = new Set(list.filter(a => a.kind === "codex").map(a => a.address));
     for (const key of Object.keys(this.codexTrees)) if (!codex.has(key)) delete this.codexTrees[key];
     const due = list.filter((a) => {
@@ -444,6 +458,8 @@ export default class Spaces extends View {
       return a.kind === "codex" && !a.on && now - seen.at > 30000;
     });
     if (!due.length) return;
+    // Another agent in the same terminal: the last one's model isn't its own.
+    for (const a of due) if (this.ctxSeen[a.address] && this.ctxSeen[a.address].kind !== a.kind) delete this.models[a.address];
     for (const a of due) this.ctxSeen[a.address] = { kind: a.kind, status: a.status, at: now };
     this.ctxBusy = true;
     cx.spawn(async (cx) => {
@@ -494,8 +510,11 @@ export default class Spaces extends View {
               const sp = line.indexOf(" ");
               try { trees.set(line.slice(3, sp), JSON.parse(line.slice(sp + 1))); } catch {}
             }
+            const models = new Map();
             const byPid = new Map(r.stdout.split("\n").filter(Boolean).map((l) => {
               const sp = l.indexOf(" ");
+              const info = sp < 0 ? null : modelInfo(l.slice(sp + 1));
+              if (info) models.set(l.slice(0, sp).replace(/^md-/, ""), info);
               return sp < 0 ? [l, null] : [l.slice(0, sp), contextTokens(l.slice(sp + 1))];
             }));
             for (const { a, pid } of items) {
@@ -506,6 +525,9 @@ export default class Spaces extends View {
                   changed = true;
                 }
               }
+              // No model on the line (just compacted, no turn yet): keep the last one known.
+              const model = models.get(pid);
+              if (model && modelLabel(model) !== modelLabel(this.models[a.address])) { this.models[a.address] = model; changed = true; }
               const n = byPid.get(pid) ?? null;
               if (n == null) {
                 if (this.ctx[a.address] != null) {
@@ -1116,8 +1138,8 @@ export default class Spaces extends View {
 
   agentRow({ ag: a, w, subs }, t) {
     const g = a.gitKey ? this.git[a.gitKey] : null;
-    const iconSize = g ? AGENT_ICON : AGENT_ICON_SM;
-    const pic = agentIcon(a, iconSize, t.foreground) ?? div().size(iconSize).flex_none();
+    const model = modelLabel(this.models[a.address]);
+    const pic = agentIcon(a, AGENT_ICON, t.foreground) ?? div().size(AGENT_ICON).flex_none();
     const n = this.ctx[a.address];
     const idle = a.status === "idle" && !a.focused;
     const open = !this.agFolded.has(a.address);
@@ -1134,7 +1156,6 @@ export default class Spaces extends View {
       .flex_none()
       .items_center()
       .gap(8)
-      .child(this.ctxBadge(a.address, n, t))
       .child(div().flex_1().min_w(0).truncate().text_color(idle ? t.muted : t.foreground).child(a.label))
       .when(Boolean(machine), (el) => el.child(div().flex_none().text_size(10 * FS).text_color(t.dim).child(machine)))
       .when(subs.length > 0, (el) => el.child(div().id(`ag-fold-${a.address}`).h(18).px(3).gap(3).flex().flex_none().items_center().rounded(4)
@@ -1151,10 +1172,10 @@ export default class Spaces extends View {
     const f = this.focusNow;
     const sel = Boolean(f) && (f.pane ? f.pane === a.pane : f.agent ? f.agent === a.address : f.tab === a.tab);
     return this.draggable(v_flex().id(`ag-${a.address}`), w, a.address, t)
-      .pl(20)
+      .pl(AGENT_PAD)
       .pr(8)
-      .h(g ? 42 : 26)
-      .py(g ? 2 : 1)
+      .h(agentHeight(g))
+      .py(2)
       .flex_none()
       .rounded(8)
       .text_size(12.5 * FS)
@@ -1163,50 +1184,51 @@ export default class Spaces extends View {
       .when(!sel, (s) => s.hover((x) => x.bg(t.hover)))
       .tooltip(a.worktreeTip ?? "Worktree unknown · Terminal cwd unavailable")
       .on_click(() => run("pane.focus", { pane: a.pane }))
-      // The icon sits in a fixed-width slot so context gauges and titles line up
-      // across rows with and without branch info.
-      .child(h_flex().h_full().gap(10).items_center()
+      // The icon sits in a fixed-width slot so titles line up whichever icon it is.
+      .child(h_flex().h_full().gap(AGENT_PAD).items_center()
         .child(h_flex().w(AGENT_ICON).flex_none().items_center().justify_center().child(pic))
         .child(v_flex().flex_1().min_w(0).justify_center()
           .child(line)
-          .when(Boolean(g), (el) => el.child(this.gitLine(a.address, g, 0, t)))));
+          .child(h_flex().h(DETAIL_H).mt(-3).flex_none().gap(8).items_center()
+            .child(this.ctxBadge(a.address, n, t))
+            .when(Boolean(model), (el) => el.child(div().flex_1().min_w(0).truncate().font_family("Menlo").text_size(CTX_TEXT).text_color(t.ansi5).child(model))))
+          .when(Boolean(g), (el) => el.child(this.gitLine(a.address, g, t)))));
   }
 
   // Context gauge: a needle over a half circle for how full its context is, then
   // the tokens, both colored by ctxColor.
-  ctxBadge(address, n, t, scale = DIAL) {
+  ctxBadge(address, n, t, text = CTX_TEXT) {
     const share = ctxShare(n);
     const c = ctxColor(t, n);
-    const d = this.dial(share, scale);
+    const d = this.dial(share);
     const label = kTokens(n);
     const paint = (path, color) => globalThis.window.paint_path(path, color).absolute().top(0).left(0).size_full();
     return h_flex()
       .id(`ag-ctx-${address}`)
       .flex_none()
       .items_center()
-      .gap(scale < DIAL ? 3 : 4)
+      .gap(text < CTX_TEXT ? 3 : DETAIL_GAP)
       .tooltip(n == null ? "Context size not known yet" : `${n.toLocaleString()} tokens in context`)
-      .child(div().relative().flex_none().w(d.w).h(d.h).mb(2 * scale)
+      .child(h_flex().w(DETAIL_ICON).flex_none().justify_center().child(div().relative().flex_none().w(d.w).h(d.h).mb(2)
         .child(paint(d.track, t.dim + "40"))
         .child(paint(d.needle, c))
-        .child(div().absolute().left(d.cx - 1.5 * scale).top(d.cy - 1.5 * scale).size(3 * scale).rounded_full().bg(c)))
-      .when(Boolean(label), (el) => el.child(div().font_family("Menlo").text_size(9 * FS * scale).text_color(c).child(label)));
+        .child(div().absolute().left(d.cx - 1.5).top(d.cy - 1.5).size(3).rounded_full().bg(c))))
+      .when(Boolean(label), (el) => el.child(div().font_family("Menlo").text_size(text).text_color(c).child(label)));
   }
 
-  // The dial's paths for a needle position, one of 41 per scale, made once each:
+  // The dial's paths for a needle position, one of 41, made once each:
   // making paths on every draw fills the memory all mods share.
-  dial(share, scale = DIAL) {
+  dial(share) {
     const q = Math.round(share * 40);
-    const key = `${scale}:${q}`;
-    if (this.dials.has(key)) return this.dials.get(key);
-    const R = 7 * scale, sw = 1.5 * scale, cx = R + sw / 2, cy = cx;
-    const a = Math.PI - (q / 40) * Math.PI, r = R - 2.5 * scale;
+    if (this.dials.has(q)) return this.dials.get(q);
+    const R = 7, sw = 1.5, cx = R + sw / 2, cy = cx;
+    const a = Math.PI - (q / 40) * Math.PI, r = R - 2.5;
     const d = {
       w: 2 * cx, h: cy + sw / 2, cx, cy,
       track: PathBuilder.stroke(sw).move_to(cx - R, cy).arc_to(R, R, 0, false, true, cx + R, cy).build(),
-      needle: PathBuilder.stroke(1.5 * scale).move_to(cx, cy).line_to(cx + r * Math.cos(a), cy - r * Math.sin(a)).build(),
+      needle: PathBuilder.stroke(sw).move_to(cx, cy).line_to(cx + r * Math.cos(a), cy - r * Math.sin(a)).build(),
     };
-    this.dials.set(key, d);
+    this.dials.set(q, d);
     return d;
   }
 
@@ -1237,19 +1259,19 @@ export default class Spaces extends View {
 
   // Under an agent: "⑂ feature-login · +120 −45" (diff vs local base),
   // omitting zero counts and hiding the suffix when both are 0.
-  gitLine(id, g, indent, t) {
+  gitLine(id, g, t) {
     const d = g.drift;
     const hasDrift = Boolean(d && (d.added > 0 || d.removed > 0));
     return h_flex()
       .id(`ag-git-${id}`)
-      .pl(indent)
-      .mt(-4)
-      .pb(2)
-      .gap(5)
+      .h(DETAIL_H)
+      .flex_none()
+      .gap(DETAIL_GAP)
       .items_center()
       .text_size(11 * FS)
       .text_color(t.dim)
-      .child(svg("mods/workspace-chrome/branch.svg").size(11).flex_none().text_color(t.accent))
+      .child(h_flex().w(DETAIL_ICON).flex_none().justify_center()
+        .child(svg("mods/workspace-chrome/branch.svg").size(14).flex_none().text_color(t.accent)))
       .child(div().min_w(0).flex_initial().truncate().text_size(11.5 * FS).font_medium().text_color(t.accent).child(g.branch ?? "detached"))
       .when(hasDrift, (el) => el.child(h_flex().flex_none().gap(4)
         .child(div().child("\u00b7"))
@@ -1280,13 +1302,13 @@ export default class Spaces extends View {
         .when(l === "└" || l === "├", (el) => el.border_b(1.5).rounded_bl(6))))
       .when(Boolean(pic), (el) => el.child(div().mr(7).child(pic)))
       .child(div().flex_1().min_w(0).truncate().text_color(on ? t.foreground : t.muted).child(k.name || k.template || k.program?.name || k.address))
-      .when(n != null, (el) => el.child(div().ml(6).mr(6).flex_none().child(this.ctxBadge(k.address, n, t, SUB_DIAL))))
+      .when(n != null, (el) => el.child(div().ml(6).mr(6).flex_none().child(this.ctxBadge(k.address, n, t, SUB_CTX_TEXT))))
       .child(agentStatus(t, st));
   }
 
   // Every row under a directory has a fixed height, so the fold can animate to an exact size.
   kidHeight(k) {
-    if (k.ag) return k.ag.gitKey && this.git[k.ag.gitKey] ? 42 : 26;
+    if (k.ag) return agentHeight(k.ag.gitKey && this.git[k.ag.gitKey]);
     return k.sub ? 24 : 26;
   }
 
