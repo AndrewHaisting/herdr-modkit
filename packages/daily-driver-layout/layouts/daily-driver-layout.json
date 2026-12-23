@@ -67,17 +67,6 @@
       "type": "column",
       "children": [
         {
-          "id": "tabs",
-          "type": "block",
-          "content": {
-            "mod": "daily-driver-tabs"
-          },
-          "size": {
-            "px": 42
-          },
-          "window_drag": true
-        },
-        {
           "id": "work-body",
           "type": "row",
           "children": [
@@ -89,7 +78,7 @@
                 "pane": {
                   "header": {
                     "content": {
-                      "mod": "pane"
+                      "mod": "daily-driver-pane"
                     },
                     "reveal": "always",
                     "height": 30,
@@ -116,6 +105,7 @@
         },
         {
           "id": "status",
+          "window_drag": true,
           "type": "block",
           "content": {
             "mod": "workspace-status"
