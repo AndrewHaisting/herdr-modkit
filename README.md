@@ -1,33 +1,31 @@
+> [!IMPORTANT]
+> This README is intended to be read by humans.
 # herdr-modkit
 
-Layouts, mods and agent hooks for [Herdr](https://herdr.dev).
-
+A collection of herdr mods. Take what you want, leave what you don't
 ## Packages
 
-| Package | Stability | What it does |
-| --- | --- | --- |
-| [daily&#8209;driver&#8209;layout](packages/daily-driver-layout) | In&nbsp;Development | A full layout with agents grouped by directory, Git worktrees, usage and project-root shells. |
-| [agent&#8209;usage&#8209;gui](packages/agent-usage-gui) | In&nbsp;Development | Track quotas, pace, tokens, projects, models, and activity across Claude Code, Codex, and Antigravity (`agy`), plus OpenCode session activity. |
-| [quota&#8209;lab](packages/quota-lab) | Experimental | Estimate remaining tokens and compare local usage from the command palette. |
+| Package                                                         | Stability           | What it does                                                                                                             |
+| --------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------ |
+| [daily&#8209;driver&#8209;layout](packages/daily-driver-layout) | In&nbsp;Development | A custom layout that uses the sidebar for navigation instead of tabs. Includes `agent-usage-gui` as part of the sidebar. |
+| [agent&#8209;usage&#8209;gui](packages/agent-usage-gui)         | In&nbsp;Development | Track quotas, pace, tokens, projects, models, and activity across various agentic CLIs and subscriptions.                |
+| [quota&#8209;lab](packages/quota-lab)                           | Experimental        | Estimate how much your subscription is really worth.                                                                     |
 
 ## Quickstart
 
-Open Herdr once, then clone the repository.
+Clone the repository:
 
 ```sh
 git clone https://github.com/AndrewHaisting/herdr-modkit.git
-cd herdr-modkit
 ```
 
-Run the command for each package you want.
+Install packages you want:
 
 ```sh
-./herdr-modkit install daily-driver-layout   # Includes Agent Usage and global hotkeys
-./herdr-modkit install agent-usage-gui
-./herdr-modkit install quota-lab             # Includes Agent Usage
+./herdr-modkit install daily-driver-layout   # includes agent-usage-gui
+./herdr-modkit install agent-usage-gui       # standalone usage GUI
+./herdr-modkit install quota-lab
 ```
-
-Use `./herdr-modkit install daily-driver-layout --no-hotkeys` to leave existing shortcuts unchanged. See [supported hotkeys](packages/daily-driver-layout#supported-hotkeys) for the defaults.
 
 To update linked files, run this from the repository directory.
 

@@ -2,6 +2,9 @@
 
 Track quota limits, token usage and active agents in Herdr.
 
+> [!IMPORTANT]
+> This README is intended to be read by humans.
+
 **In Development**
 
 ## Table of contents
@@ -33,8 +36,11 @@ Open **Agent Usage** from the command palette. The [Daily Driver Layout](../dail
 
 ### Claude Code quotas
 
-To show Claude Code quotas in the dashboard and sidebar, configure a custom Claude Code status line that updates `~/.claude/statusline/.usage-cache.json`. The installer leaves your status line settings unchanged.
+Token usage and activity work out of the box. To show quota limits and reset times, paste this into Claude Code:
 
-The cache must contain at least one numeric percentage. For the five-hour limit, use `fiveHour` or `fiveHour.pct`. For the weekly limit, use `sevenDay` or `week.pct`.
-
-Without this cache, you can still see Claude Code token usage, cost history and active agents.
+```text
+Set up my Claude Code status line for Herdr. Keep any existing output.
+When rate_limits is available, write ~/.claude/statusline/.usage-cache.json
+(create the directory if needed). Map five_hour and seven_day used_percentage
+to fiveHour and sevenDay, and resets_at to fiveHourResets and sevenDayResets.
+```
