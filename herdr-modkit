@@ -262,6 +262,20 @@ list() {
   done
 }
 
+# The retired strip is absent from the current package manifest.
+remove_old_tabs() (
+  case "$1" in daily-driver-layout|daily-driver) ;; *) return 0 ;; esac
+  dest="$MODS/daily-driver-tabs"
+  marker="$STATE/$1/daily-driver-tabs"
+  if [ -L "$dest" ]; then
+    [ "$(readlink "$dest")" = "$ROOT/packages/$1/mods/daily-driver-tabs" ] || return 0
+    rm -f "$dest"
+  elif [ -f "$marker" ]; then
+    rm -rf "$dest"
+  fi
+  rm -f "$marker"
+)
+
 # Use a subshell for each package so dependencies cannot change caller state.
 install_one() (
     name=$1
@@ -327,6 +341,7 @@ install_one() (
       fi
       if [ -d "$src" ] && command -v herdr-app >/dev/null; then herdr-app check "$dest" || true; fi
     done
+    remove_old_tabs "$name"
     if [ "$no_hotkeys" = 0 ]; then
       migrate_keys "$name"
       if [ "$name" = daily-driver-layout ]; then
@@ -364,6 +379,7 @@ remove_pkg() {
       agy_hooks_remove "$ROOT/packages/$name"
       continue
     fi
+    remove_old_tabs "$name"
     # The renamed layout keeps the same mods. Use its
     # manifest to remove an older install, matching only the old paths.
     if [ "$name" = daily-driver ]; then

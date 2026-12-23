@@ -91,4 +91,18 @@ jq -e '.global["cmd-t"] == "tab.new" and .["layout:daily-driver-layout"]["cmd-t"
 [ ! -e "$app/mods/daily-driver-sidebar" ]
 ./herdr-modkit install daily-driver-layout >/dev/null
 [ ! -L "$app/mods/agent-usage-gui" ]
+tabs="$app/mods/daily-driver-tabs"
+marker="$app/.herdr-modkit/daily-driver-layout/daily-driver-tabs"
+ln -s "$PWD/packages/daily-driver-layout/mods/daily-driver-tabs" "$tabs"
+./herdr-modkit install daily-driver-layout --no-hotkeys >/dev/null
+[ ! -L "$tabs" ]
+[ -L "$app/mods/daily-driver-pane" ]
+mkdir -p "$tabs" "$(dirname "$marker")"
+touch "$marker"
+./herdr-modkit remove daily-driver-layout >/dev/null
+[ ! -e "$tabs" ] && [ ! -e "$marker" ] || exit 1
+ln -s "$tmp/foreign" "$tabs"
+./herdr-modkit install daily-driver-layout >/dev/null
+./herdr-modkit remove daily-driver-layout >/dev/null
+[ "$(readlink "$tabs")" = "$tmp/foreign" ]
 echo 'Daily Driver Layout install tests passed'
