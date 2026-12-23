@@ -1,13 +1,13 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { folderLabel, groupByDirectory, keepOrder, moveTo, orderDirectories, placeKey, reportedRoots } from "../mods/daily-driver-sidebar/directories.js";
+import { folderLabel, groupByDirectory, keepOrder, moveTo, orderDirectories, placeKey, projectRoot, reportedRoots } from "../mods/daily-driver-sidebar/directories.js";
 
-const repo = (top, extra = {}) => ({ top, repo: `${top}/.git`, linked: false, branch: "main", ...extra });
+const repo = (top, extra = {}) => ({ top, repo: `${top}/.git`, root: top, branch: "main", ...extra });
 const git = {
   [placeKey(null, "/w/app")]: repo("/w/app"),
   [placeKey(null, "/w/app/src")]: repo("/w/app"),
   [placeKey(null, "/w/api")]: repo("/w/api"),
-  [placeKey(null, "/w/app-fix")]: repo("/w/app-fix", { repo: "/w/app/.git", linked: true }),
+  [placeKey(null, "/w/app-fix")]: repo("/w/app-fix", { repo: "/w/app/.git", root: projectRoot("/w/app-fix", "/w/app/.git"), branch: "fix" }),
   [placeKey(null, "/tmp")]: null,
   [placeKey("box", "/w/app")]: repo("/w/app"),
 };
@@ -60,9 +60,9 @@ test("a new terminal is held for git only for so long", () => {
   assert.deepEqual(shape(group({ ...o, overdue: () => true })), { "/new": ["t1"] });
 });
 
-test("a space with no terminals is listed at its folder", () => {
+test("a space with no terminals leaves no group", () => {
   const { dirs } = group({ spaces: [space("s1", "/w/api")], items: [] });
-  assert.deepEqual([dirs[0].dir, dirs[0].whole], ["/w/api", "s1"]);
+  assert.deepEqual(dirs, []);
 });
 
 test("only a directory that is exactly one space stands for it", () => {
@@ -81,17 +81,26 @@ test("a directory shows its most urgent status", () => {
   assert.equal(dirs[0].status, "blocked");
 });
 
-test("a linked worktree keeps its own position when the main checkout appears", () => {
-  const spaces = [space("s1")];
+test("worktrees share one main root across spaces even when opened first", () => {
+  const spaces = [space("s1", "/w/app-fix"), space("s2")];
   const fix = item("t1", "s1", "/w/app-fix");
-  const api = item("t2", "s1", "/w/api");
-  const main = item("t3", "s1", "/w/app");
-  const order = [fix.place, api.place, main.place];
-  const rows = (items, ids = order) =>
-    orderDirectories(group({ spaces, items }).dirs, ids).map((d) => d.dir);
-  assert.deepEqual(rows([api, fix]), ["/w/app-fix", "/w/api"]);
-  assert.deepEqual(rows([main, api, fix]), ["/w/app-fix", "/w/api", "/w/app"]);
-  assert.deepEqual(rows([main, api, fix], moveTo(order, fix.place, main.place)), ["/w/api", "/w/app", "/w/app-fix"]);
+  const main = item("t2", "s2", "/w/app");
+  const first = group({ spaces, items: [fix] });
+  assert.deepEqual(shape(first), { "/w/app": ["t1"] });
+  assert.equal(first.dirs[0].id, main.place);
+  const both = group({ spaces, items: [fix, main] });
+  assert.deepEqual(shape(both), { "/w/app": ["t1", "t2"] });
+  assert.equal(both.dirs[0].g.branch, "main");
+  assert.equal(both.dirs[0].whole, null);
+  assert.equal(git[fix.place].branch, "fix");
+  assert.deepEqual(shape(group({ spaces, items: [{ ...fix, place: main.place }], before: both.placed })), shape(first));
+});
+
+test("outside Git a subdirectory gets its own group", () => {
+  const result = group({ spaces: [space("s1")], items: [item("a", "s1", "/tmp"), item("b", "s1", "/tmp/foo")],
+    git: { ...git, [placeKey(null, "/tmp/foo")]: null } });
+  assert.deepEqual(shape(result), { "/tmp": ["a"], "/tmp/foo": ["b"] });
+  assert.deepEqual(orderDirectories(result.dirs, [placeKey(null, "/tmp/foo")]).map(d => d.dir), ["/tmp/foo", "/tmp"]);
 });
 
 test("order survives a directory going away and coming back", () => {

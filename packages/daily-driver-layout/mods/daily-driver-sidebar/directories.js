@@ -15,11 +15,17 @@ export function folderLabel(dir, home) {
   return `/${base(dir)}`;
 }
 
-// One directory per checkout (its top, from a subfolder), or per folder outside Git.
+// Linked checkouts share the main checkout's .git directory. A bare repository
+// has no main checkout to launch in, so keep the usable checkout in that case.
+export function projectRoot(top, common) {
+  return common.endsWith("/.git") ? common.slice(0, -5) || "/" : top;
+}
+
+// One directory per repository, or per folder outside Git.
 //
 // items:    [{ address, space, place, status }] top-level agents and terminals, in pane order.
 //           `place` is a placeKey.
-// git:      place -> { top, repo, linked, ... }, null (not a repo), or undefined (not looked at yet)
+// git:      place -> { top, root, repo, ... }, null (not a repo), or undefined (not looked at yet)
 // before:   address -> the directory it was in at the last look. It stays there until git
 //           has answered for its new folder, so a cd doesn't flash a row of its own.
 // overdue:  (address) => whether a new item has waited long enough for git to show without it
@@ -37,7 +43,7 @@ export function groupByDirectory({ spaces, items, git, before = new Map(), overd
   const resolve = (place) => {
     const [machine, folder] = JSON.parse(place);
     const g = folder ? git[place] : null;
-    const dir = g?.top ?? folder;
+    const dir = g?.root ?? g?.top ?? folder;
     return { id: placeKey(machine, dir), machine, dir, g };
   };
   const order = new Map(spaces.map((s, i) => [s.id, i]));
@@ -53,18 +59,11 @@ export function groupByDirectory({ spaces, items, git, before = new Map(), overd
         else if (!overdue(item.address)) { held.push(item); continue; }
       }
       const d = put(at.id, at.machine, at.dir, at.g ?? null);
-      d.g ??= at.g ?? null;
+      if (at.g?.top === at.dir) d.g = at.g;
       d.items.push(item);
       d.spaces.add(s.id);
       d.status = urgent(d.status, item.status);
       placed.set(item.address, at);
-    }
-    // Nothing of its own to list (only mod panes, or still starting): its folder keeps it reachable.
-    if (!own.length && !kept.some((k) => k.space === s.id)) {
-      const at = resolve(placeKey(s.machine, s.folder));
-      const d = put(at.id, at.machine, at.dir, at.g ?? null);
-      d.g ??= at.g ?? null;
-      d.spaces.add(s.id);
     }
   }
   // The space a directory stands for, only when each holds exactly the other: closing

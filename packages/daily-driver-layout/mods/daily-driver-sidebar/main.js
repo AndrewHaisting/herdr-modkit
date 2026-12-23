@@ -3,7 +3,7 @@
 //
 // Rows come from live folders, not from Herdr's spaces: a terminal that changes directory
 // moves under the one it's now in, and a directory goes when nothing runs there. Inside Git
-// each checkout gets its own row, including all its subfolders.
+// all worktrees share the main checkout’s row.
 // The terminals' real spaces and tabs don't change (see directories.js).
 // Grouped by machine when more than one is known. After a directory's name, its branch and
 // "N behind origin" when local main lags origin's (fetched every 5 minutes); under each
@@ -13,7 +13,7 @@
 import { View, div, svg, image, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { home, checking, readTextFile, spaces, machines, panes, agents, terminals, focused, setAgentOrder, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
-import { base, folderLabel, groupByDirectory, keepOrder, moveTo, orderDirectories, placeKey, reportedRoots } from "./directories.js";
+import { base, folderLabel, groupByDirectory, keepOrder, moveTo, orderDirectories, placeKey, projectRoot, reportedRoots } from "./directories.js";
 
 // + buttons: this computer asks for a folder (mods/daily-driver-new-space); other machines as before.
 const newSpace = (m) => m ? run("space.new", { machine: m }) : openOverlay({ mod: "daily-driver-new-space", kind: "dialog", width: 260, height: 56, props: { local: true } });
@@ -305,8 +305,6 @@ function livePlaces(sp, ps, list, evidence) {
     const root = evidence(a)?.root;
     if (root) out.push({ id: `${a.address} root`, pane: a.pane, key: placeKey(s.machine, root) });
   }
-  // A space with nothing to list is shown at its folder.
-  for (const s of sp) out.push({ id: `${s.id} folder`, pane: null, key: placeKey(s.machine, s.folder) });
   return out;
 }
 // A repo's name from its git folder: the folder holding .git, a bare repo's own
@@ -736,7 +734,7 @@ export default class Spaces extends View {
       const top = r.stdout.replace(/\n$/, ""), repo = common.stdout.replace(/\n$/, "");
       const branch = await exec("git", ["symbolic-ref", "-q", "HEAD"], { cwd, on });
       const name = repoName(repo);
-      const info = { name, branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)", repo: JSON.stringify([on, repo]), linked: repo !== `${top}/.git`, top };
+      const info = { name, branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)", repo: JSON.stringify([on, repo]), root: projectRoot(top, repo), top };
       Object.assign(info, await this.vsMain(cwd, on));
       this.git[key] = info;
       if (!on) this.watch(repo, cx);
@@ -843,11 +841,7 @@ export default class Spaces extends View {
     this.heldOn = new Set(held.map((i) => machineOf.get(i.space)));
     this.dirOrder = keepOrder(this.dirOrder, dirs.map((d) => d.id));
     this.markActive(dirs);
-    // Show base-branch lag on the main checkout when present, as before.
-    const mains = new Set(dirs.filter((d) => d.g && !d.g.linked).map((d) => d.g.repo));
-    const rows = orderDirectories(dirs, this.dirOrder).map((w, i) => ({
-      w, i, g: w.g, showBehind: !w.g?.linked || !mains.has(w.g.repo),
-    }));
+    const rows = orderDirectories(dirs, this.dirOrder).map((w, i) => ({ w, i, g: w.g }));
     this.rowIds = rows.map((r) => r.w.id);
     this.publish(dirs);
     return rows;
@@ -969,15 +963,15 @@ export default class Spaces extends View {
 
   // After a checkout's name: its branch, and "3 behind origin" when local main has fallen
   // behind origin's.
-  gitTail(g, showBehind, t) {
-    const n = showBehind && g.base ? g.mainBehind : 0;
+  gitTail(g, t) {
+    const n = g.base ? g.mainBehind : 0;
     return h_flex()
       .flex_1()
       .min_w(0)
       .justify_end()
       .text_size(11.5 * FS)
       .gap(6)
-      .when(Boolean(g.branch), (el) => el.child(div().min_w(0).truncate().text_color(t.dim).tooltip(g.branch).child(g.branch)))
+      .when(g.top === g.root && Boolean(g.branch), (el) => el.child(div().min_w(0).truncate().text_color(t.dim).tooltip(g.branch).child(g.branch)))
       .when(n > 0, (el) => el.child(div().flex_none().text_color(t.ansi3).tooltip(`${n} behind origin`).child(`${n} behind`)));
   }
 
@@ -1352,7 +1346,7 @@ export default class Spaces extends View {
       .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none());
   }
 
-  row({ w, i, g, showBehind, kids = 0 }, t) {
+  row({ w, i, g, kids = 0 }, t) {
     const fromIndex = this.pressed === null ? -1 : this.rowIds.indexOf(this.pressed);
     const label = folderLabel(w.dir, w.machine ? null : home());
     return v_flex()
@@ -1402,7 +1396,16 @@ export default class Spaces extends View {
           .gap(9)
           .items_center()
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).tooltip(w.dir || "~").child(label))
-          .child(g ? this.gitTail(g, showBehind, t) : div().flex_1())
+          .child(g ? this.gitTail(g, t) : div().flex_1())
+          .child(div().id(`launch-${w.id}`).flex_none().px(4).rounded(4).hover(s => s.bg(t.selected))
+            .tooltip(`New terminal or agent in ${w.dir || "~"}`)
+            .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
+            .on_mouse_up("left", (_e, cx) => cx.stop_propagation())
+            .on_click(() => {
+              const active = spaces().find(s => s.active && w.spaces.has(s.id));
+              openOverlay({ mod: "daily-driver-root-shell", kind: "popup", width: 220, height: 320,
+                props: { launch: { folder: w.dir, machine: w.machine, space: active?.id ?? w.items[0].space } } });
+            }).child("+"))
           .when(kids > 0, (el) => el.child(this.foldControl(w, kids, t))),
       );
   }
