@@ -92,8 +92,8 @@ test("Claude session follows Git worktrees independently of the terminal directo
   function tool(name, input, id = String(log.length)) {
     log.push({ type: "assistant", cwd: base, message: { content: [{ type: "tool_use", id, name, input }] } });
   }
-  function resolve() {
-    const [local, remote] = look(t, `claude:${pid}:${base}`, ({ put }) => {
+  function resolve(terminal = base) {
+    const [local, remote] = look(t, `claude:${pid}:${terminal}`, ({ put }) => {
       put("mods/daily-driver-sidebar/session-worktree.py", helper);
       put(`.claude/sessions/${pid}.json`, JSON.stringify({ sessionId: "example" }));
       put(".claude/projects/project/example.jsonl", lines(...log));
@@ -115,7 +115,10 @@ test("Claude session follows Git worktrees independently of the terminal directo
   assert.equal(resolve(), null);
   tool("Bash", { command: `cd '${tree}' && git status` });
   assert.equal(resolve().root, tree);
-  tool("ExitWorktree", {});
+  tool("ExitWorktree", {}, "exit");
+  log.at(-1).cwd = tree;
+  log.push({ type: "user", cwd: tree, message: { content: [{ type: "tool_result", tool_use_id: "exit" }] } });
+  assert.equal(resolve(), null);
   tool("Read", { file_path: path.join(tree, "file") });
   assert.equal(resolve(), null);
   tool("Bash", { command: `cd '${tree}' && git commit -m "$(cat <<'EOF'
@@ -129,10 +132,18 @@ EOF
   assert.equal(resolve().root, tree);
   tool("Edit", { file_path: "file" });
   log.at(-1).cwd = tree;
+  log.push({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "edit" }] } });
   assert.equal(resolve().root, tree);
   tool("Bash", { command: "git status" });
   assert.equal(resolve(), null);
-  tool("Bash", { command: `cd '${tree}'` });
+  tool("Edit", { file_path: path.join(base, "README.md") });
+  log.at(-1).cwd = tree;
+  assert.equal(resolve(tree).root, base);
+  tool("Bash", { command: `pwd # explanation\ncd -P '${tree}'` });
+  assert.equal(resolve().root, tree);
+  tool("Bash", { command: null });
+  tool("Bash", { command: "cd && pwd" });
+  assert.equal(resolve().root, tree);
   git("-C", base, "worktree", "remove", tree);
   assert.equal(resolve(), null);
 });
