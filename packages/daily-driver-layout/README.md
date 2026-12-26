@@ -16,13 +16,14 @@ A custom herdr layout that removes tabs and makes the sidebar the main navigatio
 ## Supported features
 ### Directories, not Spaces
 The idea of "Spaces" in herdr always confused me. Instead, the custom sidebar groups terminals and agents by the repo or directory they are running in.
+For local Claude Code and Codex sessions, the sidebar uses recent file edits and shell commands to identify a linked Git worktree. Hover over an agent to see the path and how the sidebar picked it. This works best when you start the agent inside the repository. Complex shell scripts can hide the working directory.
 ### No Tabs
 Opinionated navigation: the sidebar holds all the open agents, so we don't need tabs.
 ### Agent Usage GUI
 View your usage quotas and overall usage.
 ## Setup
 
-On macOS, open Herdr once and make sure Git, jq and Node.js 18+ are available. From the repository root, run
+On macOS, open Herdr once and make sure Git, jq and Node.js 18+ are available. For Claude Code and Codex worktree detection, Herdr also needs Python 3.8+ and Git with `worktree list --porcelain -z` on its PATH. Without them the sidebar falls back to the terminal directory. From the repository root, run
 
 ```sh
 ./herdr-modkit install daily-driver-layout

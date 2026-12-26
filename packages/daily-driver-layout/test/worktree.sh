@@ -17,11 +17,12 @@ activity() {
   jq -cn --argjson item "$1" '{type:"event_msg",payload:{type:"item_completed",item:($item + {status:"completed"})}}' >> "$tmp/log"
 }
 resolve() {
-  python3 -I codex-worktree.py 1 "$tmp/log" | cut -d' ' -f2-
+  python3 -I session-worktree.py 1 "$tmp/log" | cut -d' ' -f2-
 }
 activity "$(jq -cn --arg cmd "git -C '$tree' status" '{type:"CommandExecution",command:[$cmd]}')"
 resolve | jq -e --arg t "$tree" '. == {root:$t,source:"git -C",path:$t}'
 activity "$(jq -cn --arg file "$tree/a" '{type:"FileChange",changes:[$file]}')"
+activity "$(jq -cn --arg cmd "cd '$base' && git worktree list" '{type:"CommandExecution",command:[$cmd]}')"
 resolve | jq -e --arg t "$tree" '. == {root:$t,source:"File edit",path:($t+"/a")}'
 activity '{"type":"FileChange","changes":["a"]}'
 resolve | jq -e '. == null'

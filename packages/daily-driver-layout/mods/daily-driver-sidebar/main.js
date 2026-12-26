@@ -54,7 +54,7 @@ function duration(ms) {
 // "id-<pid> <session>" tells one session from the next in the same terminal.
 // printf, not echo: sh's echo would expand the \\n escapes inside the JSON.
 const CTX_SCRIPT = `for arg in "$@"; do
-  kind=\${arg%%:*}; pid=\${arg#*:}; u=
+  kind=\${arg%%:*}; pid=\${arg#*:}; u=; terminal_dir=; t=
   if [ "$kind" = codex ]; then
     sid=\${pid#*:}; pid=\${pid%%:*}; cwd=\${sid#*:}; sid=\${sid%%:*}
     t=$(lsof -nP -p "$pid" -Fn 2>/dev/null | sed -n '/^n.*\\/rollout-[^/]*[.]jsonl$/s/^n//p' | sort -u)
@@ -116,10 +116,6 @@ if len(chats) == 1:
         fi
       fi
     fi
-    helper="\${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/daily-driver-sidebar/codex-worktree.py"
-    if [ "$0" = local-sidebar ] && [ -n "$t" ] && [ -f "$helper" ]; then
-      python3 -I "$helper" "$pid" "$t" 2>/dev/null
-    fi
     if [ -n "$t" ]; then
       m=$(tail -c 4000000 "$t" 2>/dev/null | grep '"type":"turn_context"' | tail -1)
       # It's written as a turn starts, so a long turn can push it out of the tail.
@@ -143,10 +139,20 @@ if len(chats) == 1:
     [ -n "$d" ] && printf 'id-%s %s\\n' "$pid" "$d"
     [ -n "$d" ] && u=$(tail -c 4000000 "$d/.system_generated/logs/transcript.jsonl" 2>/dev/null | grep '"PLANNER_RESPONSE"' | tail -1)
   else
-    sid=$(grep -o '"sessionId":"[^"]*"' "$HOME/.claude/sessions/$pid.json" 2>/dev/null | head -1 | cut -d'"' -f4)
+    terminal_dir=\${pid#*:}; pid=\${pid%%:*}
+    config="\${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
+    sid=$(grep -o '"sessionId":"[^"]*"' "$config/sessions/$pid.json" 2>/dev/null | head -1 | cut -d'"' -f4)
     [ -n "$sid" ] && printf 'id-%s %s\\n' "$pid" "$sid"
-    t=; [ -n "$sid" ] && t=$(ls "$HOME"/.claude/projects/*/"$sid".jsonl 2>/dev/null | head -1)
+    [ -n "$sid" ] && t=$(ls "$config"/projects/*/"$sid".jsonl 2>/dev/null | head -1)
     [ -n "$t" ] && u=$(tail -c 4000000 "$t" | grep -e '"type":"assistant"' -e '"subtype":"compact_boundary"' | grep -e '"usage"' -e '"subtype":"compact_boundary"' | grep -v '"isSidechain":true' | grep -v '"isApiErrorMessage":true' | grep -v '"model":"<synthetic>"' | tail -1)
+    # Skip the worktree scan at the root of a standard single checkout.
+    if [ -d "$terminal_dir/.git" ] && [ ! -d "$terminal_dir/.git/worktrees" ]; then
+      t=
+    fi
+  fi
+  helper="\${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/daily-driver-sidebar/session-worktree.py"
+  if [ "$0" = local-sidebar ] && [ -n "$t" ] && [ -f "$helper" ]; then
+    python3 -IS "$helper" "$pid" "$t" "$kind" "$terminal_dir" 2>/dev/null
   fi
   printf '%s %s\\n' "$pid" "$u"
 done`;
@@ -256,12 +262,14 @@ function agentStatus(t, st) {
   if (st === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
   return div().size(7).mx(3).flex_none().rounded(4).bg(st === "done" ? (t.done ?? t.dim) : t.dim + "00");
 }
+function sessionKind(kind) { return kind === "codex" || kind === "claude"; }
+
 function worktreeTip(git, cwd, evidence, useOverride, kind) {
   const root = git?.top ?? (git === undefined ? "Checking…" : "Unknown");
   const lines = [`Worktree: ${root}`];
   if (!useOverride && cwd) lines.push("Source: Terminal working directory");
   if (evidence) {
-    const provider = kind === "codex" ? "Codex session" : "Antigravity hook";
+    const provider = kind === "codex" ? "Codex session" : kind === "claude" ? "Claude session" : "Antigravity hook";
     lines.push(useOverride ? `Source: ${provider}` : `${provider} candidate could not be verified: ${evidence.root}`);
     if (evidence.path) lines.push(`${evidence.source}: ${evidence.path}`);
   }
@@ -374,7 +382,7 @@ export default class Spaces extends View {
     this.watching = new Map(); // local repos' pending folder watches
     this.fetched = {}; // repo -> when its background fetch last started
     this.cwdOverride = {}; // local terminal address -> worktree evidence (from agy hook)
-    this.codexTrees = {};
+    this.sessionTrees = {};
     this.cwdSeen = new Set(); // terminal addresses checked for an override file
     this.cwdDir = `${home()}/.local/state/herdr-agent-cwd`;
     // New terminals wait (at most a moment) for their git, so one in a subfolder
@@ -458,13 +466,13 @@ export default class Spaces extends View {
     for (const k of Object.keys(this.ctx)) if (!live.has(k)) delete this.ctx[k];
     for (const k of Object.keys(this.ctxSeen)) if (!live.has(k)) delete this.ctxSeen[k];
     for (const k of Object.keys(this.models)) if (!live.has(k)) delete this.models[k];
-    const codex = new Set(list.filter(a => a.kind === "codex").map(a => a.address));
-    for (const key of Object.keys(this.codexTrees)) if (!codex.has(key)) delete this.codexTrees[key];
+    const tracked = new Set(list.filter(a => sessionKind(a.kind)).map(a => a.address));
+    for (const key of Object.keys(this.sessionTrees)) if (!tracked.has(key)) delete this.sessionTrees[key];
     const due = list.filter((a) => {
       const seen = this.ctxSeen[a.address];
       if (!seen || seen.kind !== a.kind || seen.status !== a.status) return true;
       if (a.status === "working" || a.kind === "opencode") return now - seen.at > CTX_EVERY;
-      return a.kind === "codex" && !a.on && now - seen.at > 30000;
+      return !a.on && (a.kind === "codex" || this.sessionTrees[a.address]) && now - seen.at > 30000;
     });
     if (!due.length) return;
     for (const a of due) this.ctxSeen[a.address] = { kind: a.kind, status: a.status, at: now };
@@ -479,7 +487,7 @@ export default class Spaces extends View {
             const pid = info?.foreground?.pid ?? info?.pid ?? null;
             if (!pid) return;
             if (!byMachine.has(a.on)) byMachine.set(a.on, []);
-            byMachine.get(a.on).push({ a, pid: String(pid), title: clean(info.title), cwd: info.foreground?.cwd });
+            byMachine.get(a.on).push({ a, pid: String(pid), title: clean(info.title), cwd: info.foreground?.cwd ?? info.cwd });
           } catch {}
         }));
         let changed = false;
@@ -503,6 +511,7 @@ export default class Spaces extends View {
                 const name = title.replace(/^OC \| /, "");
                 return "opencode:" + pid + ":directory=" + quote(cwd ?? "") + " AND title=" + quote(name);
               }
+              if (a.kind === "claude") return "claude:" + pid + ":" + (cwd ?? "");
               if (a.kind !== "codex") return a.kind + ":" + pid;
               const parts = title.split(" | ");
               const matches = [...names].filter(([, name]) => parts.includes(name));
@@ -527,10 +536,10 @@ export default class Spaces extends View {
               return sp < 0 ? [l, null] : [l.slice(0, sp), contextTokens(l.slice(sp + 1))];
             }));
             for (const { a, pid, title } of items) {
-              if (!on && a.kind === "codex") {
+              if (!on && sessionKind(a.kind)) {
                 const tree = trees.get(pid) || null;
-                if (JSON.stringify(this.codexTrees[a.address] ?? null) !== JSON.stringify(tree)) {
-                  this.codexTrees[a.address] = tree;
+                if (JSON.stringify(this.sessionTrees[a.address] ?? null) !== JSON.stringify(tree)) {
+                  this.sessionTrees[a.address] = tree;
                   changed = true;
                 }
               }
@@ -1010,7 +1019,7 @@ export default class Spaces extends View {
   // The worktree an agent says it's in, when its provider tells.
   agentTreeEvidence(a) {
     const kind = ctxKind(a);
-    if (kind === "codex") return this.codexTrees[a.address];
+    if (sessionKind(kind)) return this.sessionTrees[a.address];
     if (kind === "agy") return this.cwdOverride[a.address];
     return null;
   }
@@ -1021,7 +1030,7 @@ export default class Spaces extends View {
     const list = agents();
     this.listed = new Map(list.map((a) => [a.address, a.status]));
     const ps = panes();
-    this.allTerms = recoverHelpers(terminals(), list, ps, this.codexTrees);
+    this.allTerms = recoverHelpers(terminals(), list, ps, this.sessionTrees);
     this.focusNow = focused();
     this.shownAgent = this.focusNow?.agent;
     const rootOf = new Map(); // sub-agent -> the listed agent it's drawn under

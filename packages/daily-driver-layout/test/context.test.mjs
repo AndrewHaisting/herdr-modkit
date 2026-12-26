@@ -25,7 +25,7 @@ function look(t, arg, setup) {
   };
   const hold = (file) => { const fd = fs.openSync(file, "r"); t.after(() => fs.closeSync(fd)); };
   setup({ home, put, hold });
-  const env = { ...process.env, HOME: home, XDG_DATA_HOME: "", HERDR_APP_HOME: home };
+  const env = { ...process.env, HOME: home, CLAUDE_CONFIG_DIR: "", XDG_DATA_HOME: "", HERDR_APP_HOME: home };
   return ["local-sidebar", "sh"].map((mode) => {
     const out = execFileSync("sh", ["-c", script, mode, arg], { encoding: "utf8", env, stdio: ["ignore", "pipe", "ignore"] });
     return new Map(out.split("\n").filter(Boolean).map((l) => [l.slice(0, l.indexOf(" ")), l.slice(l.indexOf(" ") + 1)]));
@@ -74,4 +74,65 @@ test("names the session, with or without a turn in it", { skip: !has("lsof") }, 
   }
   for (const out of look(t, `codex:${pid}::`, ({ put, hold }) => hold(put(codexLog, lines(turn("gpt-6"))))))
     assert.match(out.get(`id-${pid}`), /rollout-.*[.]jsonl$/);
+});
+
+test("Claude session follows Git worktrees independently of the terminal directory", (t) => {
+  const helper = fs.readFileSync(new URL("../mods/daily-driver-sidebar/session-worktree.py", import.meta.url));
+  const dir = fs.realpathSync(fs.mkdtempSync(path.join(os.tmpdir(), "trees-")));
+  t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
+  const base = path.join(dir, "repo");
+  const tree = path.join(dir, "free flight");
+  const git = (...args) => execFileSync("git", args, { cwd: dir });
+  git("init", "-q", base);
+  git("-C", base, "-c", "user.name=test", "-c", "user.email=test@example.org",
+    "commit", "--no-gpg-sign", "--allow-empty", "-qm", "initial");
+  git("-C", base, "worktree", "add", "-q", "--detach", tree, "HEAD");
+
+  const log = [];
+  function tool(name, input, id = String(log.length)) {
+    log.push({ type: "assistant", cwd: base, message: { content: [{ type: "tool_use", id, name, input }] } });
+  }
+  function resolve() {
+    const [local, remote] = look(t, `claude:${pid}:${base}`, ({ put }) => {
+      put("mods/daily-driver-sidebar/session-worktree.py", helper);
+      put(`.claude/sessions/${pid}.json`, JSON.stringify({ sessionId: "example" }));
+      put(".claude/projects/project/example.jsonl", lines(...log));
+    });
+    assert.equal(remote.has(`wt-${pid}`), false);
+    return JSON.parse(local.get(`wt-${pid}`) ?? "null");
+  }
+  tool("Bash", { command: `S='${dir}'; W="$S/free flight"\ngit -C "$W" status` });
+  assert.deepEqual(resolve(), { root: tree, path: tree, source: "git -C" });
+  tool("Bash", { command: "git status" });
+  tool("Edit", { file_path: "main" }, "failed");
+  log.push({ type: "user", message: { content: [{ type: "tool_result", tool_use_id: "failed", is_error: true }] } });
+  assert.equal(resolve().root, tree);
+  tool("Write", { file_path: "main" });
+  assert.equal(resolve(), null);
+  tool("Edit", { file_path: path.join(tree, "file") });
+  assert.equal(resolve().source, "File edit");
+  tool("Bash", { command: `cd '${base}'` });
+  assert.equal(resolve(), null);
+  tool("Bash", { command: `cd '${tree}' && git status` });
+  assert.equal(resolve().root, tree);
+  tool("ExitWorktree", {});
+  tool("Read", { file_path: path.join(tree, "file") });
+  assert.equal(resolve(), null);
+  tool("Bash", { command: `cd '${tree}' && git commit -m "$(cat <<'EOF'
+cd '${base}'
+EOF
+)"` });
+  assert.equal(resolve().root, tree);
+  tool("Write", { file_path: "main" });
+  tool("Bash", { command: `cd '${tree}' && npm test` }, "test");
+  log.push({ type: "user", cwd: base, message: { content: [{ type: "tool_result", tool_use_id: "test", is_error: true }] } });
+  assert.equal(resolve().root, tree);
+  tool("Edit", { file_path: "file" });
+  log.at(-1).cwd = tree;
+  assert.equal(resolve().root, tree);
+  tool("Bash", { command: "git status" });
+  assert.equal(resolve(), null);
+  tool("Bash", { command: `cd '${tree}'` });
+  git("-C", base, "worktree", "remove", tree);
+  assert.equal(resolve(), null);
 });
