@@ -23,7 +23,9 @@ Opinionated navigation: the sidebar holds all the open agents, so we don't need 
 View your usage quotas and overall usage.
 ## Setup
 
-On macOS, open Herdr once and make sure Git, jq and Node.js 18+ are available. For Claude Code and Codex worktree detection, Herdr also needs Python 3.8+ and Git with `worktree list --porcelain -z` on its PATH. Without them the sidebar falls back to the terminal directory. From the repository root, run
+On macOS, open Herdr once and make sure Git, jq and Node.js 18+ are available. For Claude Code and Codex worktree detection, Herdr also needs Python 3.8+ and Git with `worktree list --porcelain -z` on its PATH. Without them the sidebar falls back to the terminal directory. If you use `CLAUDE_CONFIG_DIR`, set it in Herdr’s environment so the sidebar can find your sessions.
+
+From the repository root, run
 
 ```sh
 ./herdr-modkit install daily-driver-layout

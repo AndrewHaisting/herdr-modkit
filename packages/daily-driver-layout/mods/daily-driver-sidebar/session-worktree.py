@@ -11,15 +11,26 @@ from urllib.parse import unquote, urlsplit
 
 def command_targets(command, cwd):
     # Interpret simple path assignments within this command only. Never run log text.
-    variables = {"PWD": cwd}
+    if not isinstance(command, str):
+        return
+    variables = {"PWD": cwd, "HOME": os.path.expanduser("~")}
     paths = []
     # Keep only the shell prefix. A heredoc can contain arbitrary examples.
     lexer = shlex.shlex(command.partition("<<")[0], posix=True, punctuation_chars=";&|\n")
     lexer.whitespace = " \t\r"
     lexer.whitespace_split = True
+    # shlex normally consumes the newline after a comment, joining two commands.
+    lexer.commenters = ""
     words = []
+    comment = False
     try:
-        words.extend(lexer)
+        for token in lexer:
+            if "\n" in token:
+                comment = False
+            elif token.startswith("#"):
+                comment = True
+            if not comment:
+                words.append(token)
     except ValueError:
         pass  # Keep complete tokens preceding a truncated quote.
     for i, word in enumerate(words):
@@ -30,8 +41,10 @@ def command_targets(command, cwd):
             value = assignment[2]
         elif word == "cd" and i+1 < len(words):
             value = words[i+1]
-            if value == "--" and i+2 < len(words):
+            if value in ("--", "-P", "-L") and i+2 < len(words):
                 value = words[i+2]
+            if value.startswith("-") or re.fullmatch(r"[;&|\n]+", value):
+                continue
         elif word == "git" and words[i+1:i+2] == ["-C"] and i+2 < len(words):
             value = words[i+2]
         else:
@@ -50,16 +63,8 @@ def command_targets(command, cwd):
     yield from reversed(paths)
 
 
-def claude_targets(event, base, failed):
-    content = event.get("message", {}).get("content")
-    if not isinstance(content, list):
-        return
-    cwd = event.get("cwd") or base
+def claude_targets(content, cwd, base, failed):
     for block in reversed(content):
-        if not isinstance(block, dict):
-            continue
-        if block.get("type") == "tool_result" and block.get("is_error"):
-            failed.add(block.get("tool_use_id"))
         if block.get("type") != "tool_use":
             continue
         args = block.get("input") or {}
@@ -129,13 +134,24 @@ def resolve(log, kind="codex", base=""):
         if kind == "claude":
             if event.get("isSidechain") or event.get("type") not in ("assistant", "user"):
                 continue
+            blocks = event.get("message", {}).get("content")
+            if not isinstance(blocks, list):
+                continue
+            content = [block for block in blocks if isinstance(block, dict)]
+            # Tool results can carry the old cwd even after a successful move.
+            if event["type"] == "user":
+                failed.update(b["tool_use_id"] for b in content
+                              if b.get("is_error") and b.get("tool_use_id"))
+                continue
             # A return to the terminal cwd supersedes activity before the move.
             # A constant cwd is common even when every edit targets another tree.
-            location = root(event.get("cwd") or base)
-            if saw_home and location and location != home:
-                return None
-            saw_home = location == home
-            candidates = claude_targets(event, base, failed)
+            cwd = event.get("cwd")
+            if cwd:
+                location = root(cwd)
+                if saw_home and location and location != home:
+                    return None
+                saw_home = location == home
+            candidates = claude_targets(content, cwd or base, base, failed)
         else:
             payload = event.get("payload", {})
             if event.get("type") != "event_msg" or payload.get("type") != "item_completed":
@@ -144,7 +160,7 @@ def resolve(log, kind="codex", base=""):
         for path, source in candidates:
             tree = root(path)
             if tree and tree != home:
-                return {"root": tree, "source": source, "path": path} if os.path.isfile(os.path.join(tree, ".git")) else None
+                return {"root": tree, "source": source, "path": path} if os.path.exists(os.path.join(tree, ".git")) else None
             # Root-level checks are common between worktree edits.
             if tree == home and (source == "File edit" or
                                  (kind == "claude" and source in ("cd", "ExitWorktree"))):

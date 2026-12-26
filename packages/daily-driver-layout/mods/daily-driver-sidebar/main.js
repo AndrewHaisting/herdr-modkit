@@ -143,16 +143,19 @@ if len(chats) == 1:
     config="\${CLAUDE_CONFIG_DIR:-$HOME/.claude}"
     sid=$(grep -o '"sessionId":"[^"]*"' "$config/sessions/$pid.json" 2>/dev/null | head -1 | cut -d'"' -f4)
     [ -n "$sid" ] && printf 'id-%s %s\\n' "$pid" "$sid"
-    [ -n "$sid" ] && t=$(ls "$config"/projects/*/"$sid".jsonl 2>/dev/null | head -1)
+    [ -n "$sid" ] && t=$(ls -t "$config"/projects/*/"$sid".jsonl 2>/dev/null | head -1)
     [ -n "$t" ] && u=$(tail -c 4000000 "$t" | grep -e '"type":"assistant"' -e '"subtype":"compact_boundary"' | grep -e '"usage"' -e '"subtype":"compact_boundary"' | grep -v '"isSidechain":true' | grep -v '"isApiErrorMessage":true' | grep -v '"model":"<synthetic>"' | tail -1)
-    # Skip the worktree scan at the root of a standard single checkout.
-    if [ -d "$terminal_dir/.git" ] && [ ! -d "$terminal_dir/.git/worktrees" ]; then
-      t=
-    fi
   fi
   helper="\${HERDR_APP_HOME:-$HOME/.config/herdr-app}/mods/daily-driver-sidebar/session-worktree.py"
   if [ "$0" = local-sidebar ] && [ -n "$t" ] && [ -f "$helper" ]; then
-    python3 -IS "$helper" "$pid" "$t" "$kind" "$terminal_dir" 2>/dev/null
+    # An empty Claude directory means the sidebar already checked for Git.
+    if [ "$kind" = claude ] && [ -z "$terminal_dir" ]; then
+      printf 'wt-%s null\\n' "$pid"
+    elif [ -n "$terminal_dir" ] && [ -d "$terminal_dir/.git" ] && [ ! -d "$terminal_dir/.git/worktrees" ]; then
+      printf 'wt-%s null\\n' "$pid"
+    else
+      python3 -IS "$helper" "$pid" "$t" "$kind" "$terminal_dir" 2>/dev/null
+    fi
   fi
   printf '%s %s\\n' "$pid" "$u"
 done`;
@@ -511,7 +514,11 @@ export default class Spaces extends View {
                 const name = title.replace(/^OC \| /, "");
                 return "opencode:" + pid + ":directory=" + quote(cwd ?? "") + " AND title=" + quote(name);
               }
-              if (a.kind === "claude") return "claude:" + pid + ":" + (cwd ?? "");
+              if (a.kind === "claude") {
+                const git = this.git[placeKey(on, cwd)];
+                const dir = git === null ? "" : git?.top ?? cwd ?? "";
+                return "claude:" + pid + ":" + dir;
+              }
               if (a.kind !== "codex") return a.kind + ":" + pid;
               const parts = title.split(" | ");
               const matches = [...names].filter(([, name]) => parts.includes(name));
@@ -537,8 +544,13 @@ export default class Spaces extends View {
             }));
             for (const { a, pid, title } of items) {
               if (!on && sessionKind(a.kind)) {
-                const tree = trees.get(pid) || null;
-                if (JSON.stringify(this.sessionTrees[a.address] ?? null) !== JSON.stringify(tree)) {
+                const prior = this.sessionTrees[a.address];
+                const session = sessions.get(pid);
+                // A missing reply is different from a confirmed return to the terminal.
+                const same = prior?.pid === pid && session && prior.session === session;
+                const evidence = trees.get(pid);
+                const tree = evidence ? { ...evidence, pid, session } : same && !trees.has(pid) ? prior : null;
+                if (JSON.stringify(prior ?? null) !== JSON.stringify(tree)) {
                   this.sessionTrees[a.address] = tree;
                   changed = true;
                 }
