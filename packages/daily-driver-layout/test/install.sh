@@ -81,6 +81,16 @@ hook=$(jq -r '."daily-driver-worktree-cwd".SessionStart[0].command' "$AGY_CONFIG
 jq -e '. == {"global":{"cmd-t":"tab.new"}}' "$app/keys.json" >/dev/null
 jq -e '. == {"other":{}}' "$AGY_CONFIG_DIR/hooks.json" >/dev/null
 ./herdr-modkit remove agent-usage-gui >/dev/null
+# Upgrading an install backs up newly added keys too, so removal unbinds them.
+./herdr-modkit install daily-driver-layout >/dev/null
+backup="$app/.herdr-modkit/daily-driver-layout.keys.json"
+for f in "$backup" "$app/keys.json"; do
+  jq 'del(.["layout:daily-driver-layout"]["alt-up"])' "$f" > "$tmp/older" && cp "$tmp/older" "$f"
+done
+./herdr-modkit install daily-driver-layout >/dev/null
+./herdr-modkit remove daily-driver-layout >/dev/null
+jq -e '. == {"global":{"cmd-t":"tab.new"}}' "$app/keys.json" >/dev/null
+./herdr-modkit remove agent-usage-gui >/dev/null
 ./herdr-modkit install --copy daily-driver-layout >/dev/null
 jq -e '.global["cmd-t"] == "tab.new" and .["layout:daily-driver-layout"]["cmd-t"] == "mod.open:daily-driver-root-shell"' "$app/keys.json" >/dev/null
 [ -f "$layout" ]
