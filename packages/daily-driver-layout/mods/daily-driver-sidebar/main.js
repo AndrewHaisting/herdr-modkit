@@ -930,6 +930,11 @@ export default class Spaces extends View {
     setShared("daily-driver.agent-directories", roots);
   }
 
+  // The other machines with a header in the list, in the order drawn (after this computer).
+  remoteMachines(rows) {
+    return [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
+  }
+
   handleCommand(cmd) {
     if (cmd === "prev") return this.navigate("prev", false);
     if (cmd === "next") return this.navigate("next", false);
@@ -940,7 +945,7 @@ export default class Spaces extends View {
 
   navigate(direction, attentionOnly) {
     const dirRows = this.ordered();
-    const remote = [...new Set([...dirRows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
+    const remote = this.remoteMachines(dirRows);
     const visualDirs = remote.length
       ? [null, ...remote].flatMap((m) => dirRows.filter((r) => (r.w.machine ?? null) === m))
       : dirRows;
@@ -985,7 +990,7 @@ export default class Spaces extends View {
     // children, and machine headers, login notes and loading rows count too.
     this.activeAt = -1;
     let before = 0;
-    const remote = [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
+    const remote = this.remoteMachines(rows);
     const loading = m => {
       const layout = machines().find(k => k.name === m)?.layout;
       return layout === "loading" || (!layout && this.machines.some(k => k.name === m && k.state === "connected"))

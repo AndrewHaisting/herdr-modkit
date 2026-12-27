@@ -68,7 +68,13 @@ test("picks first on next and last on prev when nothing visible is focused", () 
     direction: "next",
     foldedDirs: new Set(["dir-b"]),
   });
-  assert.equal(foldedFocus?.item.address, "a1");
+  assert.equal(foldedFocus?.item.address, "c1");
+});
+
+test("steps from a focused item that is folded away, not from the top", () => {
+  const options = { rows: sampleRows, focus: { pane: "p-b1" }, foldedDirs: new Set(["dir-b"]) };
+  assert.equal(pickSidebarTarget({ ...options, direction: "next" })?.item.address, "c1");
+  assert.equal(pickSidebarTarget({ ...options, direction: "prev" })?.item.address, "s1");
 });
 
 test("returns null when there are no visible items or only the focused item", () => {
