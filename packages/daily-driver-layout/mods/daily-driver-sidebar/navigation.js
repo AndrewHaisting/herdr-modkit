@@ -12,11 +12,13 @@ export function isFocusedItem(item, focus) {
   return focus.agent ? focus.agent === item.address : focus.tab === item.tab;
 }
 
-// Picks the next/previous sidebar item to focus.
+// Picks the next/previous sidebar item to focus, wrapping at the ends; null when there is
+// no other one to go to.
 // - rows: ordered [{ dirId, machine, items }] in visual top-to-bottom order
 // - direction: "next" | "prev"
 // - attentionOnly: when true, searches all rows (including folded directories/machines)
 //   for items where needsAttention(item) is true; when false, steps through visible rows only.
+// A focused item that is folded away still marks where the search starts.
 export function pickSidebarTarget({
   rows,
   focus = null,
@@ -25,37 +27,25 @@ export function pickSidebarTarget({
   foldedDirs = new Set(),
   foldedMachines = new Set(),
 }) {
-  const step = direction === "prev" ? -1 : 1;
   const entries = [];
   for (const row of rows ?? []) {
     const machine = row.machine ?? null;
-    const machineFolded = foldedMachines.has(machine);
-    const dirFolded = foldedDirs.has(row.dirId);
-    if (!attentionOnly && (machineFolded || dirFolded)) continue;
+    const unfoldMachine = foldedMachines.has(machine);
+    const unfoldDir = foldedDirs.has(row.dirId);
     for (const item of row.items ?? []) {
-      entries.push({ item, dirId: row.dirId, machine, unfoldDir: dirFolded, unfoldMachine: machineFolded });
+      entries.push({ item, dirId: row.dirId, machine, unfoldDir, unfoldMachine });
     }
   }
-  if (!entries.length) return null;
 
+  const n = entries.length;
+  const step = direction === "prev" ? -1 : 1;
   const current = entries.findIndex((e) => isFocusedItem(e.item, focus));
-
-  if (!attentionOnly) {
-    const targetIndex = current === -1
-      ? (step > 0 ? 0 : entries.length - 1)
-      : (current + step + entries.length) % entries.length;
-    if (targetIndex === current) return null;
-    return entries[targetIndex];
-  }
-
-  const start = current === -1
-    ? (step > 0 ? 0 : entries.length - 1)
-    : (current + step + entries.length) % entries.length;
-
-  for (let offset = 0; offset < entries.length; offset++) {
-    const idx = (start + offset * step + entries.length * 2) % entries.length;
-    if (idx === current) continue;
-    if (needsAttention(entries[idx].item)) return entries[idx];
+  const start = current !== -1 ? current : step > 0 ? -1 : n;
+  for (let offset = 1; offset <= n; offset++) {
+    const i = (start + offset * step + n) % n;
+    if (i === current) continue;
+    const e = entries[i];
+    if (attentionOnly ? needsAttention(e.item) : !(e.unfoldDir || e.unfoldMachine)) return e;
   }
   return null;
 }
