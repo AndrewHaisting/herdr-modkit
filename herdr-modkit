@@ -178,13 +178,16 @@ add_keys() {
     return 0
   fi
   saved="$STATE/$name.keys.json"
-  if [ ! -f "$saved" ]; then
-    mkdir -p "$STATE"
-    jq -n --slurpfile u "$ukeys" --slurpfile p "$pkeys" '
-      $p[0] | with_entries(.key as $s | .value |= with_entries(.key as $k | .value = $u[0][$s][$k]))
-    ' > "$saved"
-  fi
+  # A newer version of the package can bind more keys: back those up too.
+  mkdir -p "$STATE"
   tmp=$(mktemp)
+  if [ -f "$saved" ]; then cat "$saved"; else echo '{}'; fi |
+    jq --slurpfile u "$ukeys" --slurpfile p "$pkeys" '
+      reduce ($p[0] | to_entries[]) as $s (.;
+        reduce ($s.value | keys_unsorted[]) as $k (.;
+          if .[$s.key] // {} | has($k) then . else .[$s.key][$k] = $u[0][$s.key][$k] end))
+    ' > "$tmp"
+  cat "$tmp" > "$saved"
   jq --slurpfile p "$pkeys" '
     reduce ($p[0] | to_entries[]) as $s (.;
       reduce ($s.value | to_entries[]) as $k (.; .[$s.key][$k.key] = $k.value))
