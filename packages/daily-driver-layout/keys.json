@@ -2,6 +2,10 @@
   "layout:daily-driver-layout": {
     "cmd-n": "mod.open:daily-driver-new-space",
     "cmd-t": "mod.open:daily-driver-root-shell",
-    "cmd-shift-u": "mod.open:agent-usage-gui"
+    "cmd-shift-u": "mod.open:agent-usage-gui",
+    "alt-up": "daily-driver-sidebar.prev",
+    "alt-down": "daily-driver-sidebar.next",
+    "alt-shift-up": "daily-driver-sidebar.prev-attention",
+    "alt-shift-down": "daily-driver-sidebar.next-attention"
   }
 }
