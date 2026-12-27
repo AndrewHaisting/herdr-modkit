@@ -51,7 +51,7 @@ test("reads the model from an Antigravity log", { skip: !has("lsof") }, (t) => {
   for (const out of look(t, `agy:${pid}`, ({ home, put, hold }) => {
     put(`.gemini/antigravity-cli/brain/${id}/.system_generated/logs/transcript.jsonl`, lines({ type: "PLANNER_RESPONSE", model: "gemini-4-neon-high", input_tokens: 5 }));
     hold(path.join(home, ".gemini/antigravity-cli/brain", id));
-  })) assert.equal(modelLabel(modelInfo(out.get(String(pid)))), "gemini-4-neon-high");
+  })) assert.equal(modelLabel(modelInfo(out.get(String(pid)))), "neon-4-high");
 });
 
 const codexLog = ".codex/sessions/2026/12/23/rollout-2026-12-23T00-00-00-0a1b2c3d-0000-4000-8000-000000000000.jsonl";
@@ -61,7 +61,7 @@ test("finds a Codex turn's model behind more output than the tail holds", { skip
   const output = { type: "response_item", payload: "x".repeat(100000) };
   for (const out of look(t, `codex:${pid}::`, ({ put, hold }) => {
     hold(put(codexLog, lines(turn("gpt-6"), turn("gpt-6.3-astra"), ...Array(45).fill(output))));
-  })) assert.equal(modelLabel(modelInfo(out.get(`md-${pid}`))), "gpt-6.3-astra-low");
+  })) assert.equal(modelLabel(modelInfo(out.get(`md-${pid}`))), "astra-6.3-low");
 });
 
 test("names the session, with or without a turn in it", { skip: !has("lsof") }, (t) => {
