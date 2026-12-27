@@ -1,7 +1,9 @@
 // What model an agent runs and how hard it thinks, from its transcript. Pure, so test/ can run it.
 
-// "claude-opus-5-6" -> "opus-5.6"; anything else, like "gpt-6.3-astra", as written.
+// Put the variant first, e.g. "gpt-6.3-astra" -> "astra-6.3".
 export function modelName(id) {
+  const named = /(?:^|\/)(?:gpt|gemini)-(\d+(?:\.\d+)*)-([a-z][a-z0-9-]*)$/i.exec(id);
+  if (named) return named[2] + "-" + named[1];
   const claude = /(?:^|[./])claude-([a-z]+)-(\d+)(?:-(\d{1,2}))?(?!\d)/.exec(id);
   return claude ? `${claude[1]}-${claude[2]}${claude[3] ? `.${claude[3]}` : ""}` : id;
 }
@@ -20,8 +22,13 @@ export function modelInfo(line) {
   } catch { return null; }
 }
 
-// "opus-5.6-medium"
-export const modelLabel = (info) => (info ? [modelName(info.model), info.effort].filter(Boolean).join("-") : "");
+export function modelLabel(info) {
+  if (!info) return "";
+  // Antigravity can include the effort in the model id.
+  const embedded = /-(minimal|low|medium|high|xhigh)$/i.exec(info.model);
+  const id = embedded ? info.model.slice(0, embedded.index) : info.model;
+  return [modelName(id), info.effort || embedded?.[1]].filter(Boolean).join("-");
+}
 
 // What to show after a look at an agent. Without a model in its log (just compacted, log not
 // found) the last one stays, but only for the same session: a new one may run another model.
