@@ -28,8 +28,8 @@ cmp "$keys" "$tmp/original"
 section=layout:daily-driver-layout
 legacy=packages/daily-driver-layout/legacy-global-keys.json
 # Shortcuts belong to the layout. Every other section is untouched.
-jq -e --arg s "$section" --slurpfile orig "$tmp/original" '
-  .[$s] == {"cmd-t":"mod.open:daily-driver-root-shell","cmd-n":"mod.open:daily-driver-new-space","cmd-shift-u":"mod.open:agent-usage-gui"}
+jq -e --arg s "$section" --slurpfile orig "$tmp/original" --slurpfile pkg packages/daily-driver-layout/keys.json '
+  .[$s] == $pkg[0][$s]
   and del(.[$s]) == $orig[0]' "$keys" >/dev/null
 # A default reinstall reapplies defaults but keeps the first backup.
 cp "$state/daily-driver-layout.keys.json" "$tmp/backup"

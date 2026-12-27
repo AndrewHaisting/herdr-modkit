@@ -71,6 +71,8 @@ These shortcuts only work while Daily Driver Layout is active. Your other layout
 | **Cmd+N** | Pick a folder for a new Herdr space. |
 | **Cmd+T** | Open a shell in the focused terminal’s main checkout root or current folder. |
 | **Cmd+Shift+U** | Open the Agent Usage dashboard. |
+| **Option+Up** / **Option+Down** | Focus the previous or next visible agent or terminal in the sidebar. |
+| **Option+Shift+Up** / **Option+Shift+Down** | Jump to the previous or next agent needing attention (blocked or done), unfolding its directory if needed. |
 
 To leave your current bindings untouched, including any shortcuts already installed, run
 

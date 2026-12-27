@@ -13,9 +13,10 @@
 
 import { View, div, svg, image, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
-import { home, checking, readTextFile, spaces, machines, panes, agents, terminals, focused, setAgentOrder, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
+import { home, checking, readTextFile, spaces, machines, panes, agents, terminals, focused, setAgentOrder, nextCommand, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
 import { base, folderLabel, groupByDirectory, keepOrder, moveTo, orderDirectories, placeKey, projectRoot, reportedRoots } from "./directories.js";
 import { modelInfo, modelLabel, nextModel } from "./models.js";
+import { pickSidebarTarget } from "./navigation.js";
 
 // + buttons: this computer asks for a folder (mods/daily-driver-new-space); other machines as before.
 const newSpace = (m) => m ? run("space.new", { machine: m }) : openOverlay({ mod: "daily-driver-new-space", kind: "dialog", width: 260, height: 56, props: { local: true } });
@@ -432,6 +433,12 @@ export default class Spaces extends View {
     } catch { this.reconnecting = {}; }
     try { this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]")); } catch { this.folded = new Set(); }
     if (checking()) return;
+    cx.spawn(async (cx) => {
+      for (;;) {
+        const cmd = await nextCommand();
+        if (this.handleCommand(cmd)) cx.notify();
+      }
+    });
     this.refreshMachines(cx);
     cx.timer.every(15000, cx => this.refreshMachines(cx));
     // Refresh only when the refs could have changed (see `due`).
@@ -921,6 +928,43 @@ export default class Spaces extends View {
     if (next === this.published) return;
     this.published = next;
     setShared("daily-driver.agent-directories", roots);
+  }
+
+  handleCommand(cmd) {
+    if (cmd === "prev") return this.navigate("prev", false);
+    if (cmd === "next") return this.navigate("next", false);
+    if (cmd === "prev-attention") return this.navigate("prev", true);
+    if (cmd === "next-attention") return this.navigate("next", true);
+    return false;
+  }
+
+  navigate(direction, attentionOnly) {
+    const dirRows = this.ordered();
+    const remote = [...new Set([...dirRows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
+    const visualDirs = remote.length
+      ? [null, ...remote].flatMap((m) => dirRows.filter((r) => (r.w.machine ?? null) === m))
+      : dirRows;
+    const rows = visualDirs.map((r) => ({ dirId: r.w.id, machine: r.w.machine ?? null, items: this.arranged(r.w) }));
+    const target = pickSidebarTarget({
+      rows,
+      focus: this.focusNow,
+      direction,
+      attentionOnly,
+      foldedDirs: this.dirFolded,
+      foldedMachines: this.folded,
+    });
+    if (!target) return false;
+    if (target.unfoldMachine) {
+      this.folded.delete(target.machine);
+      localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
+    }
+    if (target.unfoldDir) {
+      this.dirFolded.delete(target.dirId);
+      localStorage.setItem("directories.folded", JSON.stringify([...this.dirFolded]));
+    }
+    if (target.item.pane) run("pane.focus", { pane: target.item.pane });
+    else if (target.item.address) run("agent.focus", { terminal: target.item.address });
+    return true;
   }
 
   // The rows, under a header per machine once one isn't this computer.
