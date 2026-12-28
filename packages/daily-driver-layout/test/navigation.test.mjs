@@ -140,3 +140,17 @@ test("only the terminal really shown counts as looked at", () => {
   assert.equal(lookedAt(items, { pane: null, tab: "t-a1", terminal: null, agent: "a1" }), items[0]);
   assert.equal(lookedAt(items, null), null);
 });
+
+test("the local-only rail ignores the wide sidebar's saved computer fold", () => {
+  const options = {
+    rows: sampleRows.slice(0, 2),
+    focus: { pane: "p-s1" },
+    foldedMachines: new Set([null]),
+  };
+  assert.equal(pickSidebarTarget(options), null);
+  for (const attentionOnly of [false, true]) {
+    const target = pickSidebarTarget({ ...options, hasMachineHeaders: false, attentionOnly });
+    assert.equal(target.item.address, "b1");
+    assert.equal(target.unfoldMachine, false);
+  }
+});

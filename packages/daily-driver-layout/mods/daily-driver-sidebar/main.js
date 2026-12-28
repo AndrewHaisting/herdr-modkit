@@ -928,8 +928,7 @@ export default class Spaces extends View {
   }
 
   // Directories in the order drawn: by machine once there are headers.
-  byMachine(rows) {
-    const names = this.machineNames(rows);
+  byMachine(rows, names = this.machineNames(rows)) {
     return names.length ? names.flatMap((m) => rows.filter((r) => (r.w.machine ?? null) === m)) : rows;
   }
 
@@ -996,7 +995,8 @@ export default class Spaces extends View {
 
   navigate(direction, attentionOnly, cx) {
     const dirRows = this.ordered();
-    const rows = this.byMachine(dirRows).map((r) => ({ dirId: r.w.id, machine: r.w.machine ?? null, items: this.arranged(r.w) }));
+    const headers = this.machineNames(dirRows);
+    const rows = this.byMachine(dirRows, headers).map((r) => ({ dirId: r.w.id, machine: r.w.machine ?? null, items: this.arranged(r.w) }));
     const target = pickSidebarTarget({
       rows,
       focus: this.focusNow,
@@ -1004,6 +1004,7 @@ export default class Spaces extends View {
       attentionOnly,
       foldedDirs: this.dirFolded,
       foldedMachines: this.folded,
+      hasMachineHeaders: headers.length > 0,
     });
     if (!target) return false;
     if (target.unfoldMachine) {

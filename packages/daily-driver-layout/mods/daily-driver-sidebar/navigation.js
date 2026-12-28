@@ -41,11 +41,13 @@ export function pickSidebarTarget({
   attentionOnly = false,
   foldedDirs = new Set(),
   foldedMachines = new Set(),
+  hasMachineHeaders = true,
 }) {
   const entries = [];
   for (const row of rows ?? []) {
     const machine = row.machine ?? null;
-    const unfoldMachine = foldedMachines.has(machine);
+    // The local-only rail shows every directory even when the wide sidebar is folded.
+    const unfoldMachine = hasMachineHeaders && foldedMachines.has(machine);
     const unfoldDir = foldedDirs.has(row.dirId);
     for (const item of row.items ?? []) {
       entries.push({ item, dirId: row.dirId, machine, unfoldDir, unfoldMachine });
