@@ -325,6 +325,10 @@ const narrow = () => (find(layout(), "sidebar")?.size?.px ?? Infinity) < 160;
 const RAIL_CELL = 32;
 // A directory's name never shrinks below this, so a short one ("api") stays readable.
 const SIDE_MIN = 48;
+// One corner radius for every row and highlight in the list.
+const ROW_RADIUS = 8;
+// How a computer's header is told apart from a directory's id in `hovered`; "" is this computer.
+const machineKey = (m) => `machine:${m ?? ""}`;
 const railCell = (el) => h_flex().flex_none().justify_center().child(el);
 // Every place terminals and agents are in now: [{ id, key }], key being a placeKey. `id` is
 // the terminal, so a move is noticed; `root` marks a worktree an agent reported.
@@ -414,6 +418,7 @@ export default class Spaces extends View {
     } catch {}
     this.pressed = null;
     this.over = null;
+    this.hovered = null; // the directory (its id) or computer (see machineKey) whose header the pointer is on
     this.agFolded = new Set(); // agents whose sub-agents are folded away
     try { this.dirFolded = new Set(JSON.parse(localStorage.getItem("directories.folded") ?? "[]")); } catch { this.dirFolded = new Set(); }
     // Agent/terminal order within each directory, set by dragging: directory id -> [address, ...].
@@ -978,13 +983,27 @@ export default class Spaces extends View {
     return names.length ? names.flatMap((m) => rows.filter((r) => (r.w.machine ?? null) === m)) : rows;
   }
 
+  // Marks a header so that pointing at it lights up everything under it too (see `hovered`).
+  lights(el, key) {
+    return el.on_hover((over, cx) => {
+      if (over ? this.hovered === key : this.hovered !== key) return;
+      this.hovered = over ? key : null;
+      cx.notify();
+    });
+  }
+
   // Makes everything drawn for machine `m` a place to drop a dragged machine header.
   machineTarget(els, m, names, t) {
     const from = names.indexOf(this.machinePressed), me = names.indexOf(m);
     const target = this.machinePressed !== undefined && from >= 0 && from !== me && this.machineOver === m;
     const line = () => div().absolute().left(0).right(0).h(2).bg(t.accent);
+    const lit = !narrow() && this.hovered === machineKey(m);
     return els.map((el, i) => el
       .relative()
+      // One highlight over the header and everything under it, rounded only at its outer corners.
+      .when(lit, (el) => el.bg(t.hover))
+      .when(lit && i === 0, (el) => el.rounded_t(ROW_RADIUS))
+      .when(lit && i === els.length - 1, (el) => el.rounded_b(ROW_RADIUS))
       .when(this.machinePressed === m && this.machineOver !== undefined && this.machineOver !== m, (el) => el.opacity(0.5))
       .when(target && from > me && i === 0, (el) => el.child(line().top(0)))
       .when(target && from < me && i === els.length - 1, (el) => el.child(line().bottom(0)))
@@ -1082,7 +1101,9 @@ export default class Spaces extends View {
       const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.chrome).bg(connected ? t.ansi2 : t.dim);
       const head = h_flex().id(`machine-${m ?? "local"}`).h(26).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().text_size(11 * FS).text_color(t.dim)
         .when(collapsed, el => el.mt(4).w(RAIL_CELL).justify_center().rounded(6).tooltip(login ? `${m} needs a login: run ${login}. Click for Copy.` : m ? `${m} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : "This computer"))
-        .cursor_pointer().hover(s => s.bg(t.hover))
+        .cursor_pointer()
+        .when(collapsed, el => el.hover(s => s.bg(t.hover)))
+        .when(!collapsed, el => this.lights(el, machineKey(m)))
         .on_mouse_down("left", () => { this.machinePressed = m; this.machineOver = m; })
         .on_click((_e, cx) => {
           if (collapsed && login) { run("app.settings", { section: "machines" }); return; }
@@ -1108,7 +1129,7 @@ export default class Spaces extends View {
             .on_click((_e, cx) => { cx.stop_propagation(); newSpace(m); }).child("+")))
           .child(div().size(6).rounded(3).flex_none().bg(connected ? t.ansi2 : t.dim))
           .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none()));
-      const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().rounded(7)
+      const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().rounded(ROW_RADIUS)
         .text_size(12 * FS).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
         .on_click(() => newSpace(m))
         .when(collapsed, el => el.w(RAIL_CELL).rounded(6).justify_center().tooltip(`Open directory on ${m ?? "this computer"}`)
@@ -1330,7 +1351,7 @@ export default class Spaces extends View {
       .h(agentHeight(g))
       .py(2)
       .flex_none()
-      .rounded(8)
+      .rounded(ROW_RADIUS)
       .text_size(12.5 * FS)
       .cursor_pointer()
       .when(sel, (s) => s.bg(t.selected))
@@ -1405,7 +1426,7 @@ export default class Spaces extends View {
       .h(26)
       .py(1)
       .flex_none()
-      .rounded(8)
+      .rounded(ROW_RADIUS)
       .text_size(12.5 * FS)
       .cursor_pointer()
       .when(sel, (s) => s.bg(t.selected))
@@ -1454,7 +1475,7 @@ export default class Spaces extends View {
       .pr(8)
       .h(h)
       .flex_none()
-      .rounded(8)
+      .rounded(ROW_RADIUS)
       .items_center()
       .text_size(12 * FS)
       .cursor_pointer()
@@ -1490,6 +1511,8 @@ export default class Spaces extends View {
     return v_flex()
       .id(`dir-block-${r.w.id}`)
       .flex_none()
+      .rounded(this.hovered === r.w.id ? ROW_RADIUS : 0)
+      .when(this.hovered === r.w.id, (el) => el.bg(t.hover))
       .child(this.row(r, t))
       .child(v_flex()
         .id(`dir-kids-${r.w.id}`)
@@ -1537,15 +1560,12 @@ export default class Spaces extends View {
   row({ w, i, g, kids = 0 }, t) {
     const fromIndex = this.pressed === null ? -1 : this.rowIds.indexOf(this.pressed);
     const label = folderLabel(w.dir, w.machine ? null : home());
-    return v_flex()
+    return this.lights(v_flex().id(`dir-${w.id}`), w.id)
       .relative()
-      .id(`dir-${w.id}`)
       .px(8)
       .h(30)
       .flex_none()
       .justify_center()
-      .rounded(8)
-      .hover((s) => s.bg(t.hover))
       .when(this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
       .when(this.pressed !== null && this.over === w.id && this.pressed !== w.id, (el) => el.child(
         div().absolute().left(0).right(0).h(2).bg(t.accent)
