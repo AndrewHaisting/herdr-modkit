@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { arrangeItems, folderLabel, groupByDirectory, keepOrder, moveTo, orderDirectories, placeKey, projectRoot, reportedRoots } from "../mods/daily-driver-sidebar/directories.js";
+import { arrangeItems, folderLabel, groupByDirectory, keepOrder, moveTo, orderDirectories, orderMachines, placeKey, projectRoot, reportedRoots } from "../mods/daily-driver-sidebar/directories.js";
 
 const repo = (top, extra = {}) => ({ top, repo: `${top}/.git`, root: top, branch: "main", ...extra });
 const git = {
@@ -124,4 +124,14 @@ test("pinned items come first, each group in dragged order with new ones last", 
   const order = (saved) => arrangeItems(items, saved).map((i) => i.address);
   assert.deepEqual(order(undefined), ["b", "d", "a", "c", "e"]);
   assert.deepEqual(order(["c", "d", "a", "b"]), ["d", "b", "c", "a", "e"]);
+});
+
+test("machines keep their dragged order, with this computer first until it's moved", () => {
+  assert.deepEqual(orderMachines([], ["vps", "home"]), [null, "home", "vps"]);
+  assert.deepEqual(orderMachines(["home", null], ["vps", "home"]), ["home", null, "vps"]);
+  assert.deepEqual(orderMachines(["gone", "vps"], ["vps", "home"]), ["vps", null, "home"]);
+  // Drop "home" on this computer: it goes above, and a machine that's away keeps its place.
+  const dropped = moveTo(keepOrder(["gone"], [null, "home"]), "home", null);
+  assert.deepEqual(orderMachines(dropped, ["home"]), ["home", null]);
+  assert.deepEqual(orderMachines(dropped, ["home", "gone"]), ["gone", "home", null]);
 });
