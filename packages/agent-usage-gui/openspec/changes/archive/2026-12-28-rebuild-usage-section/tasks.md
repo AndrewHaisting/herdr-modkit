@@ -1,0 +1,4 @@
+- [x] Aggregate usage by model, project and agent, with company groups and a rolling average.
+- [x] Draw the breakdown, stacked chart, tooltip and range menu.
+- [x] Remove the old toolbar, columns and aggregation.
+- [x] Cover totals, averages, grouping and unpriced usage in tests.

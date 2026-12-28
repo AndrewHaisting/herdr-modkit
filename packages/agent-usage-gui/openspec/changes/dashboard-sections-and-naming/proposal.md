@@ -1,5 +1,7 @@
 # Proposal
 
+> **Partly superseded.** `2026-12-28-rebuild-usage-section` replaced the History section proposed here with **Usage**, and named the quota section **Limits**. Revise this change before implementing it.
+
 ## Why
 
 `agent-usage-gui` currently mixes terminology across code, specs, and UI ("sidebar widget", "glance", "rail", "dialog", "overlay", "full dashboard"), and keeps the entire full view inside a single 956-line `main.js` where range and filter controls sit in a top-level toolbar even though they only apply to historical usage and not live quotas. Separating the Dashboard into explicit **Quotas** and **History** sections with clear module ownership and consistent **Glance** / **Dashboard** naming aligns the code architecture, specs, and user experience around the two distinct questions the view answers: "Am I about to run out?" and "Where did my usage go?".
