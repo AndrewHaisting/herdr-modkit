@@ -328,6 +328,8 @@ const SIDE_MIN = 48;
 const ROW_RADIUS = 8;
 // A directory's own row.
 const DIR_H = 30;
+// A computer's header: a little taller than what it holds.
+const MACHINE_H = 36;
 // How a computer's header is told apart from a directory's id in `hovered`; "" is this computer.
 const machineKey = (m) => `machine:${m ?? ""}`;
 const FOLD_MS = 220;
@@ -1053,9 +1055,11 @@ export default class Spaces extends View {
       const rebuilt = this.rebuilt(machine) || !!repair;
       const login = machine?.state === "needs_login" ? `hc machine login ${m}` : null;
       const folded = this.folded.has(m);
-      const icon = svg(`mods/workspace-chrome/${m ? "server" : "monitor"}.svg`).size(13).flex_none();
+      const icon = svg(`mods/workspace-chrome/${m ? "server" : "monitor"}.svg`).size(collapsed ? 13 : 14).flex_none();
       const badge = div().absolute().right(-3).bottom(-2).size(6).rounded(3).border_1().border_color(t.chrome).bg(connected ? t.ansi2 : t.dim);
-      const head = h_flex().id(`machine-${m ?? "local"}`).h(26).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().text_size(11 * FS).text_color(t.dim)
+      const head = h_flex().id(`machine-${m ?? "local"}`).h(collapsed ? 26 : MACHINE_H).flex_none().px(collapsed ? 0 : 8).gap(9).items_center().text_size(11 * FS).text_color(t.dim)
+        // Space between computers sits outside the highlight.
+        .when(!collapsed && m !== machineNames[0], el => el.mt(10))
         .when(collapsed, el => el.mt(4).w(RAIL_CELL).justify_center().rounded(6).tooltip(login ? `${m} needs a login: run ${login}. Click for Copy.` : m ? `${m} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : "This computer"))
         .cursor_pointer()
         .when(collapsed, el => el.hover(s => s.bg(t.hover)))
@@ -1071,9 +1075,11 @@ export default class Spaces extends View {
         .when(machine?.keeps_running_after_logout === false, el => el.child(div().id(`machine-logout-${m}`)
           .flex_none().text_color(t.blocked).tooltip("Agents stop when you disconnect. Click for the fix.")
           .on_click((_e, cx) => { cx.stop_propagation(); openOverlay({ mod: "machine-add", kind: "dialog", width: 560 }); }).child("⚠")))
-        .when(!collapsed, el => el.child(icon))
+        // Its icon on a tile, a remote's connection dot at the tile's corner.
+        .when(!collapsed, el => el.child(h_flex().relative().size(24).flex_none().items_center().justify_center()
+          .rounded(6).bg(t.raised).text_color(t.muted).child(icon).when(Boolean(m), el => el.child(badge))))
         .when(collapsed, el => el.child(div().relative().flex_none().child(icon).when(Boolean(m), el => el.child(badge))))
-        .when(!collapsed, el => el.child(div().flex_1().truncate().child(m ?? "This computer"))
+        .when(!collapsed, el => el.child(div().flex_1().min_w(0).truncate().text_size(13.5 * FS).font_semibold().text_color(t.foreground).child(m ?? "This computer"))
           .when(!connected && !rebuilt && !login, el => el.child(div().flex_none().child((machine?.state ?? "asleep").replace(/_/g, " "))))
           .when(rebuilt, el => el.child(h_flex().flex_none().gap(3).items_center()
             .child(div().max_w(140).truncate().child(repair?.error || "rebuilt ·"))
@@ -1082,7 +1088,6 @@ export default class Spaces extends View {
               .tooltip(repair?.error || "This machine was rebuilt or replaced. Click to connect to the new one.")
               .on_click((_e, cx) => { cx.stop_propagation(); this.reconnect(machine, cx); })
               .child(repair?.busy ? "Connecting…" : "Connect"))))
-          .child(div().size(6).rounded(3).flex_none().bg(connected ? t.ansi2 : t.dim))
           .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none()));
       const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().rounded(ROW_RADIUS)
         .text_size(12 * FS).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
