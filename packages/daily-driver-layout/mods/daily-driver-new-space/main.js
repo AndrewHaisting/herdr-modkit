@@ -1,4 +1,4 @@
-// Open directory (Cmd+N and the sidebar's +): asks for a folder, and starts a Herdr
+// Open directory (Cmd+N and the sidebar's folder buttons): asks for a folder, and starts a Herdr
 // space there, named after it. The sidebar lists it by directory.
 // props.local: make it on this computer even if a remote space is focused.
 
