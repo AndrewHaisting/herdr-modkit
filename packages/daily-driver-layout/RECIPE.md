@@ -6,4 +6,4 @@ Use a collapsible 268 px left column with a draggable brand and search bar, a sc
 
 Start the terminal area at the top without a tab strip. Show the tab title and each pane’s sidebar icon in its header. Use rounded panes with a visible header, an accent focus border and 8 px gaps. Keep the shipped workspace status strip below. Omit the Files and Changes panel.
 
-Use the folder picker to open local directories and open shells at the root of the focused terminal's directory. Keep opening remote directories native. Install the sibling agent-usage-gui package for the quota widget. Read README.md for shortcuts, local tools, Git fetches and the optional runtime data supplied by Antigravity.
+Use the folder picker to open local directories and open shells at the root of the focused terminal's directory. Keep opening remote directories native. Install the sibling agent-usage-gui package for the quota widget. Read README.md for shortcuts, local tools and the optional runtime data supplied by Antigravity.
