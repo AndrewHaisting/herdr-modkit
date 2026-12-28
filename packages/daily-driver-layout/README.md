@@ -63,10 +63,8 @@ Before the first `hc` command each session, read and follow `hc --skill` and `he
 
 When `$HC_TERMINAL_ID` is set, follow these preferences.
 
-- Give the tab a specific title of about four words. Update it when the task changes and preserve any user-chosen title.
-- When delegating work to subagents, launch each one in a separate Herdr terminal using `hc run --bg --name <name>`. This keeps subagents visible in the sidebar.
-- Avoid native subagent tools when running inside Herdr unless explicitly requested.
-- Use `hc run --bg` for companion processes as well.
+- If you can rename the current session, give it a specific title of about four words describing the goal. Update the title when the goal changes.
+- When delegating work to subagents or companion processes, launch each one in a separate Herdr terminal using `hc run --bg`. This keeps subagents visible in the sidebar.
 ```
 
 ## Supported hotkeys
