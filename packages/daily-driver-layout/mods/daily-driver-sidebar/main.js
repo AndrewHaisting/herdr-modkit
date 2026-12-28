@@ -327,8 +327,19 @@ const RAIL_CELL = 32;
 const SIDE_MIN = 48;
 // One corner radius for every row and highlight in the list.
 const ROW_RADIUS = 8;
+// A directory's own row.
+const DIR_H = 30;
 // How a computer's header is told apart from a directory's id in `hovered`; "" is this computer.
 const machineKey = (m) => `machine:${m ?? ""}`;
+const FOLD_MS = 220;
+// Slides `el` between its full height and nothing. It has to stay drawn while shut to animate.
+const sliding = (el, open, height) => el
+  .flex_none()
+  .overflow_hidden()
+  .h(open ? height : 0)
+  .opacity(open ? 1 : 0)
+  .transition("height", { duration: FOLD_MS, easing: "ease-in-out" })
+  .transition("opacity", { duration: 180, easing: open ? "ease-in" : "ease-out" });
 const railCell = (el) => h_flex().flex_none().justify_center().child(el);
 // Every place terminals and agents are in now: [{ id, key }], key being a placeKey. `id` is
 // the terminal, so a move is noticed; `root` marks a worktree an agent reported.
@@ -458,7 +469,7 @@ export default class Spaces extends View {
     cx.spawn(async (cx) => {
       for (;;) {
         const cmd = await nextCommand();
-        if (this.handleCommand(cmd)) cx.notify();
+        if (this.handleCommand(cmd, cx)) cx.notify();
       }
     });
     this.refreshMachines(cx);
@@ -992,8 +1003,18 @@ export default class Spaces extends View {
     });
   }
 
+  // Rows have no height yet when a computer starts to open, so look for the active one again once they do.
+  revealOnceOpen(m, cx) {
+    cx.timer.after(FOLD_MS + 40, (cx) => {
+      if (!this.activeId || (JSON.parse(this.activeId)[0] ?? null) !== m) return;
+      this.revealedAt = null;
+      cx.notify();
+    });
+  }
+
   // Makes everything drawn for machine `m` a place to drop a dragged machine header.
-  machineTarget(els, m, names, t) {
+  // `shown` counts the ones not folded away: the drop line and the highlight end at the last of them.
+  machineTarget(els, m, names, t, shown = els.length) {
     const from = names.indexOf(this.machinePressed), me = names.indexOf(m);
     const target = this.machinePressed !== undefined && from >= 0 && from !== me && this.machineOver === m;
     const line = () => div().absolute().left(0).right(0).h(2).bg(t.accent);
@@ -1003,10 +1024,10 @@ export default class Spaces extends View {
       // One highlight over the header and everything under it, rounded only at its outer corners.
       .when(lit, (el) => el.bg(t.hover))
       .when(lit && i === 0, (el) => el.rounded_t(ROW_RADIUS))
-      .when(lit && i === els.length - 1, (el) => el.rounded_b(ROW_RADIUS))
+      .when(lit && (i === shown - 1 || i === els.length - 1), (el) => el.rounded_b(ROW_RADIUS))
       .when(this.machinePressed === m && this.machineOver !== undefined && this.machineOver !== m, (el) => el.opacity(0.5))
       .when(target && from > me && i === 0, (el) => el.child(line().top(0)))
-      .when(target && from < me && i === els.length - 1, (el) => el.child(line().bottom(0)))
+      .when(target && from < me && i === shown - 1, (el) => el.child(line().bottom(0)))
       .on_mouse_move((_e, cx) => {
         if (this.machinePressed === undefined || this.machineOver === m) return;
         this.machineOver = m;
@@ -1026,15 +1047,15 @@ export default class Spaces extends View {
       }));
   }
 
-  handleCommand(cmd) {
-    if (cmd === "prev") return this.navigate("prev", false);
-    if (cmd === "next") return this.navigate("next", false);
-    if (cmd === "prev-attention") return this.navigate("prev", true);
-    if (cmd === "next-attention") return this.navigate("next", true);
+  handleCommand(cmd, cx) {
+    if (cmd === "prev") return this.navigate("prev", false, cx);
+    if (cmd === "next") return this.navigate("next", false, cx);
+    if (cmd === "prev-attention") return this.navigate("prev", true, cx);
+    if (cmd === "next-attention") return this.navigate("next", true, cx);
     return false;
   }
 
-  navigate(direction, attentionOnly) {
+  navigate(direction, attentionOnly, cx) {
     const dirRows = this.ordered();
     const rows = this.byMachine(dirRows).map((r) => ({ dirId: r.w.id, machine: r.w.machine ?? null, items: this.arranged(r.w) }));
     const target = pickSidebarTarget({
@@ -1048,6 +1069,7 @@ export default class Spaces extends View {
     if (!target) return false;
     if (target.unfoldMachine) {
       this.folded.delete(target.machine);
+      this.revealOnceOpen(target.machine, cx);
       localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
     }
     if (target.unfoldDir) {
@@ -1109,6 +1131,7 @@ export default class Spaces extends View {
           if (collapsed && login) { run("app.settings", { section: "machines" }); return; }
           folded ? this.folded.delete(m) : this.folded.add(m);
           localStorage.setItem("machines.folded", JSON.stringify([...this.folded]));
+          if (folded) this.revealOnceOpen(m, cx);
           cx.notify();
         })
         .when(machine?.keeps_running_after_logout === false, el => el.child(div().id(`machine-logout-${m}`)
@@ -1146,11 +1169,16 @@ export default class Spaces extends View {
             .text_size(11 * FS).text_color(t.foreground).bg(t.raised).cursor_pointer().hover(s => s.bg(t.hover))
             .on_click((_e, cx) => { cx.stop_propagation(); cx.write_to_clipboard(login); this.copiedLogin = login; cx.notify(); })
             .child(this.copiedLogin === login ? "Copied" : "Copy")))] : [];
-      const items = [cell(head), ...guidance, ...(folded ? [] : mine.length ? mine.map(draw) : [loading(m) ? loadingRow(m) : cell(empty)])];
+      // The rail drops folded rows. The full list keeps them at height 0, so the fold can animate both ways.
+      const under = collapsed
+        ? (folded ? [] : mine.length ? mine.map(draw) : [loading(m) ? loadingRow(m) : cell(empty)])
+        : mine.length ? mine.map((r) => this.dirBlock(r, t, folded))
+        : [sliding(v_flex().id(`machine-none-${m ?? "local"}`), !folded, 28).child(loading(m) ? loadingRow(m) : empty)];
+      const items = [cell(head), ...guidance, ...under];
       const first = folded ? -1 : mine.findIndex(r => r.w.active && !r.ag && !r.sub && !r.sh);
       if (first >= 0) this.activeAt = before + 1 + guidance.length + first;
       before += items.length;
-      return this.machineTarget(items, m, machineNames, t);
+      return this.machineTarget(items, m, machineNames, t, folded ? 1 + guidance.length : items.length);
     });
   }
 
@@ -1504,25 +1532,16 @@ export default class Spaces extends View {
 
   // A directory's row, then what's under it in a box that slides open and shut.
   // The box stays drawn when folded (height 0) so the change can animate both ways.
-  dirBlock(r, t) {
+  // `away` folds the whole block, row included: its computer is folded.
+  dirBlock(r, t, away = false) {
     const open = !this.dirFolded.has(r.w.id);
     const full = r.children.reduce((sum, k) => sum + this.kidHeight(k), 0);
     const kids = r.children.map((k) => (k.ag ? this.agentRow(k, t) : k.sh ? this.shellRow(k, t) : this.subRow(k, t)));
-    return v_flex()
-      .id(`dir-block-${r.w.id}`)
-      .flex_none()
+    return sliding(v_flex().id(`dir-block-${r.w.id}`), !away, DIR_H + (open ? full : 0))
       .rounded(this.hovered === r.w.id ? ROW_RADIUS : 0)
       .when(this.hovered === r.w.id, (el) => el.bg(t.hover))
       .child(this.row(r, t))
-      .child(v_flex()
-        .id(`dir-kids-${r.w.id}`)
-        .flex_none()
-        .overflow_hidden()
-        .h(open ? full : 0)
-        .opacity(open ? 1 : 0)
-        .transition("height", { duration: 220, easing: "ease-in-out" })
-        .transition("opacity", { duration: 180, easing: open ? "ease-in" : "ease-out" })
-        .children(kids));
+      .child(sliding(v_flex().id(`dir-kids-${r.w.id}`), open, full).children(kids));
   }
 
   // A directory's chevron: folds away its agents and terminals. Folded, it
@@ -1563,7 +1582,7 @@ export default class Spaces extends View {
     return this.lights(v_flex().id(`dir-${w.id}`), w.id)
       .relative()
       .px(8)
-      .h(30)
+      .h(DIR_H)
       .flex_none()
       .justify_center()
       .when(this.pressed === w.id && this.over !== w.id, (el) => el.opacity(0.5))
