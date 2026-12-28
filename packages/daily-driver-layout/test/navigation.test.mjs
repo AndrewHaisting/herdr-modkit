@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { isFocusedItem, needsAttention, pickSidebarTarget } from "../mods/daily-driver-sidebar/navigation.js";
+import { isFocusedItem, lookedAt, needsAttention, pickSidebarTarget, withUnread } from "../mods/daily-driver-sidebar/navigation.js";
 
 const agent = (id, status = "idle") => ({ pane: `p-${id}`, tab: `t-${id}`, address: id, shell: false, status });
 const shell = (id) => ({ pane: `p-${id}`, tab: `t-${id}`, address: id, shell: true, status: null });
@@ -121,4 +121,22 @@ test("attention jump returns null when no other item needs attention", () => {
 
   const none = [{ dirId: "dir-a", machine: null, items: [agent("a1", "working"), shell("s1")] }];
   assert.equal(pickSidebarTarget({ rows: none, focus: { pane: "p-a1" }, direction: "next", attentionOnly: true }), null);
+});
+
+test("an unread mark makes quiet agents and terminals need attention, and leaves louder states", () => {
+  const unread = new Set(["a", "s", "w", "b"]);
+  assert.equal(needsAttention(withUnread(agent("a"), unread)), true);
+  assert.equal(needsAttention(withUnread(shell("s"), unread)), true);
+  assert.equal(withUnread(agent("w", "working"), unread).status, "working");
+  assert.equal(withUnread(agent("b", "blocked"), unread).status, "blocked");
+  assert.equal(withUnread(agent("x"), unread).status, "idle");
+});
+
+test("only the terminal really shown counts as looked at", () => {
+  const items = [agent("a1"), shell("s1")];
+  assert.equal(lookedAt(items, { pane: "p-a1", tab: "t-a1", terminal: "a1" }), items[0]);
+  assert.equal(lookedAt(items, { pane: null, tab: "t-a1", terminal: "elsewhere" }), null);
+  assert.equal(lookedAt(items, { pane: "p-a1", tab: "t-a1", terminal: "a1", shown: "s1" }), items[1]);
+  assert.equal(lookedAt(items, { pane: null, tab: "t-a1", terminal: null, agent: "a1" }), items[0]);
+  assert.equal(lookedAt(items, null), null);
 });

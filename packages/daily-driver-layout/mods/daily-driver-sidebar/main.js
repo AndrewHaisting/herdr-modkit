@@ -9,17 +9,26 @@
 // "N behind origin" when local main lags origin's (fetched every 5 minutes); under each
 // agent, its context, model and effort, then its branch and drift from local main. Click to
 // fold or open a directory, drag to reorder, right-click for its space's menu when it is
-// exactly one space.
+// exactly one space. Right-click an agent or terminal to pin it, mark it unread, rename or
+// close it (mods/daily-driver-row-menu).
 
 import { View, div, svg, image, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { home, checking, readTextFile, spaces, machines, panes, agents, terminals, focused, setAgentOrder, nextCommand, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
-import { base, folderLabel, groupByDirectory, keepOrder, moveTo, orderDirectories, placeKey, projectRoot, reportedRoots } from "./directories.js";
+import { arrangeItems, base, folderLabel, groupByDirectory, keepOrder, moveTo, orderDirectories, placeKey, projectRoot, reportedRoots } from "./directories.js";
 import { modelInfo, modelLabel, nextModel } from "./models.js";
-import { pickSidebarTarget } from "./navigation.js";
+import { lookedAt, pickSidebarTarget, withUnread } from "./navigation.js";
 
 // + buttons: this computer asks for a folder (mods/daily-driver-new-space); other machines as before.
 const newSpace = (m) => m ? run("space.new", { machine: m }) : openOverlay({ mod: "daily-driver-new-space", kind: "dialog", width: 260, height: 56, props: { local: true } });
+
+// Terminals marked unread, written by mods/daily-driver-row-menu and cleared here once looked at.
+const UNREAD = "daily-driver.unread";
+const unreadList = () => { const list = shared(UNREAD); return Array.isArray(list) ? list : []; };
+const markRead = (address) => {
+  const list = unreadList();
+  if (list.includes(address)) setShared(UNREAD, list.filter((a) => a !== address));
+};
 
 // Text scale for the whole sidebar: bump this to make everything bigger or smaller.
 const FS = 1.08;
@@ -266,6 +275,7 @@ function agentStatus(t, st) {
   if (st === "idle") return div().size(7).mx(3).flex_none().rounded(4).border(1.5).border_color(t.idle ?? t.dim);
   return div().size(7).mx(3).flex_none().rounded(4).bg(st === "done" ? (t.done ?? t.dim) : t.dim + "00");
 }
+const pinMark = (t) => svg("mods/workspace-chrome/pin.svg").size(11).flex_none().text_color(t.dim);
 function sessionKind(kind) { return kind === "codex" || kind === "claude"; }
 
 function worktreeTip(git, cwd, evidence, useOverride, kind) {
@@ -889,6 +899,20 @@ export default class Spaces extends View {
     openOverlay({ mod: "menu", kind: "popup", width: 200, height: 260, props: { tab: "space", target: { id: w.whole } } });
   }
 
+  rowMenu({ pane, address, pinned, unread, status }) {
+    openOverlay({ mod: "daily-driver-row-menu", kind: "popup", width: 180, height: 200,
+      props: { target: { pane, terminal: address, pinned, unread, status } } });
+  }
+
+  // Focusing a terminal reads it. Marking the focused one unread holds until it's focused again.
+  // No focus at all (a popup has the keyboard) isn't leaving it.
+  readFocused(items) {
+    if (!this.focusNow || checking()) return;
+    const now = lookedAt(items, this.focusNow)?.address ?? null;
+    if (this.lastFocus !== undefined && now !== this.lastFocus && now) markRead(now);
+    this.lastFocus = now;
+  }
+
   // Directories in saved order.
   ordered() {
     const { items, kept } = this.running();
@@ -1151,16 +1175,19 @@ export default class Spaces extends View {
       a.place = placeOf(a.space, cwds.get(a.address));
       items.push(a);
     }
+    const pinned = new Set(this.allTerms.filter((k) => k.labels?.["herdr.pinned"]).map((k) => k.address));
+    this.readFocused(items);
+    const unread = new Set(unreadList());
+    for (const i of items) {
+      i.pinned = Boolean(i.pinned) || pinned.has(i.address);
+      withUnread(i, unread);
+    }
     return { items, kept };
   }
 
-  // A directory's items in the order dragged into place; new ones follow in pane order.
+  // A directory's items: pinned ones first, each group in the order dragged into place.
   arranged(d) {
-    const saved = this.agOrder[d.id];
-    if (!Array.isArray(saved) || !saved.length) return d.items;
-    const rank = new Map(saved.map((addr, i) => [addr, i]));
-    const at = (x) => rank.get(x.address) ?? saved.length;
-    return [...d.items].sort((x, y) => at(x) - at(y));
+    return arrangeItems(d.items, this.agOrder[d.id]);
   }
 
   // Moves agent/terminal `from` to where `to` is, within one directory, and remembers it.
@@ -1238,6 +1265,7 @@ export default class Spaces extends View {
       .items_center()
       .gap(8)
       .child(div().flex_1().min_w(0).truncate().text_color(idle ? t.muted : t.foreground).child(a.label))
+      .when(a.pinned, (el) => el.child(pinMark(t)))
       .when(Boolean(machine), (el) => el.child(div().flex_none().text_size(10 * FS).text_color(t.dim).child(machine)))
       .when(subs.length > 0, (el) => el.child(div().id(`ag-fold-${a.address}`).h(18).px(3).gap(3).flex().flex_none().items_center().rounded(4)
         .text_size(11 * FS).text_color(open ? t.dim : (t[top] ?? t.dim)).hover((s) => s.bg(t.hover).text_color(t.foreground))
@@ -1264,7 +1292,8 @@ export default class Spaces extends View {
       .when(sel, (s) => s.bg(t.selected))
       .when(!sel, (s) => s.hover((x) => x.bg(t.hover)))
       .tooltip(a.worktreeTip ?? "Worktree unknown · Terminal cwd unavailable")
-      .on_click(() => run("pane.focus", { pane: a.pane }))
+      .on_mouse_down("right", () => this.rowMenu(a))
+      .on_click(() => { markRead(a.address); run("pane.focus", { pane: a.pane }); })
       // The icon sits in a fixed-width slot so titles line up whichever icon it is.
       .child(h_flex().h_full().gap(AGENT_PAD).items_center()
         .child(h_flex().w(AGENT_ICON).flex_none().items_center().justify_center().child(pic))
@@ -1338,10 +1367,13 @@ export default class Spaces extends View {
       .when(sel, (s) => s.bg(t.selected))
       .when(!sel, (s) => s.hover((x) => x.bg(t.hover)))
       .when(Boolean(sh.cwd), (s) => s.tooltip(sh.cwd))
-      .on_click(() => run("pane.focus", { pane: sh.pane }))
+      .on_mouse_down("right", () => this.rowMenu(sh))
+      .on_click(() => { markRead(sh.address); run("pane.focus", { pane: sh.pane }); })
       .child(h_flex().h(24).flex_none().items_center().gap(8)
         .child(pic)
-        .child(div().flex_1().min_w(0).truncate().text_color(sel ? t.foreground : t.muted).child(sh.label)));
+        .child(div().flex_1().min_w(0).truncate().text_color(sel || sh.unread ? t.foreground : t.muted).child(sh.label))
+        .when(sh.pinned, (el) => el.child(pinMark(t)))
+        .when(sh.unread, (el) => el.child(agentStatus(t, sh.status))));
   }
 
   // Under an agent: "⑂ feature-login · +120 −45" (diff vs local base),

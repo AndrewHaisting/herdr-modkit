@@ -93,6 +93,13 @@ export function moveTo(order, from, to) {
   return out;
 }
 
+// Items by the saved address order, new ones after in the order given; pinned ones first.
+export function arrangeItems(items, saved) {
+  const rank = new Map((Array.isArray(saved) ? saved : []).map((address, i) => [address, i]));
+  const at = (x) => rank.get(x.address) ?? rank.size;
+  return [...items].sort((x, y) => Number(Boolean(y.pinned)) - Number(Boolean(x.pinned)) || at(x) - at(y));
+}
+
 // Directory order is independent of which other checkouts are visible.
 export function orderDirectories(dirs, order) {
   const rank = new Map(order.map((id, i) => [id, i]));

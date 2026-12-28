@@ -67,7 +67,7 @@ for mod in $(jq -r '.. | objects | .mod // empty' "$layout"); do
   case "$mod" in pane|sheet-side|workspace-status) continue ;; esac
   [ -f "$app/mods/$mod/main.js" ]
 done
-for mod in daily-driver-new-space daily-driver-root-shell; do
+for mod in daily-driver-new-space daily-driver-root-shell daily-driver-row-menu; do
   [ -L "$app/mods/$mod" ]
 done
 [ ! -e "$app/mods/quota-lab" ]

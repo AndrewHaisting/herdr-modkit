@@ -6,6 +6,8 @@
     "alt-up": "daily-driver-sidebar.prev",
     "alt-down": "daily-driver-sidebar.next",
     "alt-shift-up": "daily-driver-sidebar.prev-attention",
-    "alt-shift-down": "daily-driver-sidebar.next-attention"
+    "alt-shift-down": "daily-driver-sidebar.next-attention",
+    "cmd-w": "daily-driver-pane.close-tab",
+    "cmd-shift-w": "daily-driver-pane.close-pane"
   }
 }
