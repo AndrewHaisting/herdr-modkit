@@ -67,29 +67,44 @@ On init (skipped during `herdr-app check`), the dialog SHALL restore `~/.local/s
 - **THEN** it renders the collector's stdout and leaves `snapshot.json` to the collector, without writing that file itself
 
 ### Requirement: Full usage dialog keyboard navigation
-Without modifier keys, the dialog SHALL map `1`–`4` to `24h`, `7d`, `30d`, and `All` ranges, `r` to a forced collection (`--force`), and `Escape` to clear `projectFilter` first, then `agentFilter`, and close the overlay when neither filter is active.
+Without modifier keys, the dialog SHALL map `1`–`4` to `24h`, `7d`, `30d`, and `All` ranges, `r` to a forced collection (`--force`), and `Escape` to close an open menu, or the overlay when no menu is open.
 
-#### Scenario: Layered Escape dismissal
-- **WHEN** both a project filter and an agent filter are active and the user presses `Escape` three times
-- **THEN** the first press clears the project filter, the second clears the agent filter, and the third closes the dialog overlay
+#### Scenario: Escape closes a menu first
+- **WHEN** the range menu is open and the user presses `Escape` twice
+- **THEN** the first press closes the menu and the second closes the dialog overlay
 
 #### Scenario: Pressing R forces a fresh collection
 - **WHEN** the dialog has focus and the user presses `r`
 - **THEN** the dialog runs `collect.mjs --force` (bypassing the Antigravity quota TTL), and the collector updates the snapshot
 
-### Requirement: Dialog quotas, toolbar, and stacked activity chart
-Under a fixed header (title, live `working` badge when > 0, updated time, Refresh button, close button), the dialog SHALL render: paired quota time charts by pool and any Antigravity error/stale note, a toolbar with range tabs, agent filter pills, active project chip, and 4 KPI cards (`TOKENS`, `EST. VALUE`, `REPLIES`, `PROJECTS`), and a stacked bar chart by agent with hover readout and x-axis ticks.
+### Requirement: Dialog sections
+Under a fixed header (title, live `working` badge when > 0, updated time, Refresh button, close button), the dialog SHALL render a **Limits** section with paired quota time charts by pool and any Antigravity error or stale note, then a **Usage** section, then the Activity heatmap.
 
-#### Scenario: Hovering a bar shows per-agent bucket details
-- **WHEN** the user hovers over a non-empty bar in the Usage Over Time chart
-- **THEN** the chart header displays that bucket's timestamp, total tokens, estimated cost, and non-zero per-agent token breakdown
+#### Scenario: Section order
+- **WHEN** the dialog renders with usage data
+- **THEN** `LIMITS` appears above `USAGE`, and Activity appears last
 
-### Requirement: Dialog breakdown columns and activity heatmap
-Below the chart, the dialog SHALL render a 3-column breakdown — Projects (up to 10 clickable filter rows with agent mini bars and a `↗` jump button when an open Herdr space matches the project path), Models (grouped by agent, up to 6 per agent), and Biggest Sessions (up to 7 rows) — followed by the 26-week activity heatmap tinted by active agent or theme accent with summary stats and per-cell hover readout.
+### Requirement: Usage breakdown and chart
+The Usage section SHALL show a range menu that defaults to 30 days, a breakdown card and a stacked bar chart, both covering the selected range. The breakdown SHALL switch between model (the default), project and agent, and each row's color SHALL match its segments in the bars. The chart SHALL show total tokens and cost for the range, a token scale and a rolling average line. Usage with no known price SHALL show `—` for its cost.
 
-#### Scenario: Clicking a project's jump button switches to its open space
-- **WHEN** a listed project matches the `cwd` of a pane in an open Herdr space and the user clicks its `↗` button
-- **THEN** the mod runs `space.select` for that space and closes the dialog overlay without toggling `projectFilter`
+#### Scenario: Expanding a company
+- **WHEN** the breakdown is by model and the user clicks a company
+- **THEN** its models appear beneath it, and its bar segments split into one shade per model
+
+#### Scenario: Hovering a bar
+- **WHEN** the user hovers over a bar
+- **THEN** a tooltip shows its date, the tokens and cost of each segment, the total and the rolling average, while the breakdown and chart totals stay on the range
+
+#### Scenario: Hovering a breakdown row
+- **WHEN** the user hovers over a breakdown row
+- **THEN** the other segments in the bars dim
+
+### Requirement: Activity heatmap
+Below the Usage section, the dialog SHALL render a 26-week activity heatmap across all agents and projects, whatever range is selected, with summary stats and a per-cell hover readout.
+
+#### Scenario: Changing the range
+- **WHEN** the user selects another range
+- **THEN** the heatmap does not change
 
 ### Requirement: Sidebar expanded pool layout
 When the sidebar layout width is at least `160px`, the sidebar widget SHALL render each sidebar pool in glance headroom order. Each pool SHALL have a name line (agent icon and label) above a row holding the pool's 5h window on the left and its 7d window on the right, in equal halves. The expanded container SHALL include extra bottom padding (`14px` on the outer wrapper plus `2px` on the list, vs `6px` top wrapper padding) so the bottom quota bar has clear breathing room above the lower edge of the sidebar block.
@@ -184,7 +199,7 @@ When mounted in a Herdr layout block, the sidebar usage widget SHALL request a b
 - **THEN** the widget applies its measured height to that block
 
 ### Requirement: Bundled agent icons
-The usage panel SHALL use bundled SVGs for Claude, ChatGPT, and Antigravity matching the custom sidebar. The panel SHALL display `codex` usage as ChatGPT in labels, filters and tooltips.
+The usage panel SHALL use bundled SVGs for Claude, ChatGPT, and Antigravity matching the custom sidebar. The panel SHALL display `codex` usage as ChatGPT in labels, tooltips and the agent breakdown.
 
 #### Scenario: An agent icon is rendered
 - **WHEN** the sidebar widget or dashboard renders an agent icon

@@ -2,7 +2,7 @@
 
 ## Purpose
 
-Prepares collected usage documents and aggregates them into time ranges, stacked agent series, project and model breakdowns, top sessions, and a 26-week activity heatmap.
+Prepares collected usage documents and aggregates them into time ranges, breakdowns by model, project and agent, a rolling average, and a 26-week activity heatmap.
 
 ## Requirements
 
@@ -17,30 +17,34 @@ Prepares collected usage documents and aggregates them into time ranges, stacked
 - **WHEN** usage rows come from `/Users/me` and `/tmp/scratch`
 - **THEN** both map to the `"Other folders"` project key `__other__`
 
-### Requirement: Time-range bucketing
-`buildRangeView(data, rangeId, filters)` SHALL bucket activity for `day` (24 rolling hourly slots, `unit: "hour"`), `week` (7 daily slots ending today), `month` (30 daily slots ending today), and `all` (daily slots up to 65 days, or Monday-aligned weekly slots when the span exceeds 65 days). Each bar SHALL store per-agent token totals in `[claude, codex, antigravity]` order plus combined `total`, `cost`, and `n`.
+### Requirement: Usage time slots
+`buildUsage(data, rangeId, breakdown)` SHALL bucket usage for `day` (24 hourly slots ending with the current hour, `unit: "hour"`), `week` (7 daily slots ending today), `month` (30 daily slots ending today), and `all` (daily slots up to 65 days, or Monday-aligned weekly slots beyond that). It SHALL return per-slot token and cost totals, and the overall total SHALL equal the sum of its slots.
 
-#### Scenario: 24h range produces 24 hourly bars
-- **WHEN** `buildRangeView(data, "day")` is called
-- **THEN** `unit` is `"hour"` and `bars.length` is `24`
+#### Scenario: 24h range produces 24 hourly slots
+- **WHEN** `buildUsage(data, "day", "model")` is called
+- **THEN** `unit` is `"hour"` and `starts.length` is `24`
 
-#### Scenario: All-time range switches to weekly buckets past 65 days
-- **WHEN** `data.firstDay` is 90 days before today and `buildRangeView(data, "all")` is called
-- **THEN** `unit` is `"week"` and buckets are Monday-aligned
+#### Scenario: All-time range switches to weekly slots past 65 days
+- **WHEN** `data.firstDay` is 90 days before today and the range is `all`
+- **THEN** `unit` is `"week"` and slots are Monday-aligned
 
-### Requirement: Cross-filtering for totals, models, and sessions
-In `buildRangeView`, summary totals (`T`, `tok`, `cost`, `n`, `subShare`), stacked `bars`, `modelsByAgent`, and `sessions` (up to 8 sorted by `tok` descending) SHALL reflect both active `agent` and `project` filters. The range view's `est` flag SHALL be `true` when estimated cost is at least 5% of total non-zero cost.
+### Requirement: Usage breakdown groups
+`buildUsage` SHALL group usage by `model`, `project` or `agent`, and the groups' slot values SHALL add up to the slot totals. Model groups SHALL be companies (Anthropic, OpenAI, Google, Other), chosen by model ID and then by agent, each with at most four model rows. Projects SHALL show the top five in the range and fold the rest into one row. A model, or a project among the eight largest of all time, SHALL keep its color across ranges. Cost SHALL be `null` when none of a group's usage has a known price.
 
-#### Scenario: Filtering by Antigravity isolates totals and models
-- **WHEN** `buildRangeView(data, "week", { agent: "antigravity" })` is called on multi-agent data
-- **THEN** `T` and `modelsByAgent` include only Antigravity usage
+#### Scenario: A model run by another agent
+- **WHEN** OpenCode runs `claude-opus-5-6`
+- **THEN** its usage counts under Anthropic
 
-### Requirement: Filter-preserving agent and project lists
-In `buildRangeView`, `agentsSummary` SHALL respect the `project` filter while ignoring the `agent` filter so agent pills remain switchable with accurate shares. Conversely, `projects` (sorted by `T` descending with per-agent `byAgent` splits) SHALL respect the `agent` filter while ignoring the `project` filter so projects remain switchable.
+#### Scenario: Unpriced usage
+- **WHEN** a model's rows all have `cost: null`
+- **THEN** its cost is `null` and other costs still add up
 
-#### Scenario: Agent shares remain populated while one agent is selected
-- **WHEN** `buildRangeView(data, "week", { agent: "antigravity" })` is called on data containing Claude, Codex, and Antigravity rows
-- **THEN** `agentsSummary` still includes non-zero shares for all three agents
+### Requirement: Rolling average
+`buildUsage` SHALL return a trailing average per slot over 3 hours, 7 days or 4 weeks, matching the slot unit. It SHALL include usage from before the range, and SHALL be `null` before the first recorded day rather than counting unrecorded time as zero.
+
+#### Scenario: Average at the start of a range
+- **WHEN** usage exists on the day before a 7-day range begins
+- **THEN** the first slot's average includes that day
 
 ### Requirement: Human-readable model name formatting
 `formatModelName(id)` SHALL format Claude IDs (e.g., `claude-opus-5-5` → `"Opus 5.5"`), GPT IDs (e.g., `gpt-5.4-mini` → `"GPT-5.4 Mini"`), Gemini IDs with optional effort suffix (e.g., `gemini-4-neon-high` → `"Gemini 4 Neon (High)"`), return `"Unknown"` for empty or `"unknown"`, and title-case hyphen-separated segments for other IDs.
@@ -50,7 +54,7 @@ In `buildRangeView`, `agentsSummary` SHALL respect the `project` filter while ig
 - **THEN** `formatModelName` returns `"Opus 5.5"`, `"GPT-5.4 Mini"`, and `"Gemini 4 Neon (High)"`
 
 ### Requirement: 26-week activity heatmap
-`buildHeatmap(data, filters)` SHALL construct a 26-column Monday-aligned grid ending today, filtered by `agent` and `project` when set. Future days SHALL be marked `future: true` with `level: -1`. Non-zero days SHALL be assigned rank-based intensity levels `1` through `4` (a single active day gets `4`), and the output SHALL include `activeDays`, longest consecutive `streak`, `busiest` day, and `months` labels.
+`buildHeatmap(data)` SHALL construct a 26-column Monday-aligned grid ending today across all agents and projects. Future days SHALL be marked `future: true` with `level: -1`. Non-zero days SHALL be assigned rank-based intensity levels `1` through `4` (a single active day gets `4`), and the output SHALL include `activeDays`, longest consecutive `streak`, `busiest` day, and `months` labels.
 
 #### Scenario: Multi-day activity computes active days and streak
 - **WHEN** a dataset has usage on two consecutive days within the last 26 weeks
