@@ -31,10 +31,10 @@ import {
 import { buildQuotaWindows } from "../mods/agent-usage-gui/quota-windows.js";
 import {
   prepareDoc,
-  buildRangeView,
   buildHeatmap,
   formatModelName,
 } from "../mods/agent-usage-gui/reduce.js";
+import { buildUsage } from "../mods/agent-usage-gui/usage-breakdown.js";
 
 describe("standard model pricing", () => {
   it("prices input, cache reads, output and cache writes independently", () => {
@@ -584,7 +584,7 @@ describe("glance ordering", () => {
 });
 
 describe("reduce.js", () => {
-  it("aggregates ranges, agent filters, model names, and heatmap", () => {
+  it("totals rows, names models, and builds the heatmap", () => {
     const now = Date.parse("2026-12-10T20:00:00Z");
     const doc = {
       v: 1,
@@ -595,21 +595,11 @@ describe("reduce.js", () => {
         { d: "2026-12-10", h: 15, agent: "antigravity", project: "/Users/me/repos/app", model: "gemini-4-neon-high", sub: false, n: 3, in: 20000, out: 1000, cr: 10000, cw: 0, cost: 0.07, est: true },
         { d: "2026-12-09", h: 11, agent: "codex", project: "/Users/me/repos/other", model: "gpt-5.4-mini", sub: false, n: 2, in: 5000, out: 500, cr: 0, cw: 0, cost: 0.01, est: true },
       ],
-      sessions: [
-        { id: "s1", agent: "antigravity", project: "/Users/me/repos/app", title: "AGY work", first: now - HOUR_MS, last: now - 1000, n: 3, tok: 31000, cost: 0.07, est: true, model: "gemini-4-neon-high", sub: 0 },
-      ],
     };
 
     const data = prepareDoc(doc);
-    const week = buildRangeView(data, "week");
-    assert.equal(week.T, 63000 + 31000 + 5500);
-    assert.equal(week.projects.length, 2);
-    assert.equal(week.modelsByAgent.length, 3);
-
-    const agyOnly = buildRangeView(data, "week", { agent: "antigravity" });
-    assert.equal(agyOnly.T, 31000);
-    assert.equal(agyOnly.modelsByAgent.length, 1);
-    assert.equal(agyOnly.modelsByAgent[0].models[0].name, "Gemini 4 Neon (High)");
+    assert.deepEqual(data.rows.map((r) => r.T), [63000, 31000, 5500]);
+    assert.equal(Object.keys(data.projects).length, 2);
 
     assert.equal(formatModelName("claude-opus-5-5"), "Opus 5.5");
     assert.equal(formatModelName("gpt-5.4-mini"), "GPT-5.4 Mini");
@@ -806,12 +796,11 @@ describe("OpenCode v2 usage", () => {
     assert.equal(doc.sessions[0].sub, 1);
     assert.equal(doc.sessions[0].cost, 0.25);
     assert.equal(doc.limits.opencode, undefined);
-    const view = buildRangeView(prepareDoc(doc), "day", { agent: "opencode" });
-    assert.deepEqual(view.tok, [20, 15, 5, 40]);
-    assert.equal(view.modelsByAgent[0].models.length, 2);
-    assert.equal(view.sessions[0].tok, 80);
-    assert.equal(view.projects[0].byAgent[3], 80);
-    assert.equal(view.bars.reduce((sum, bar) => sum + bar.byAgent[3], 0), 80);
+    assert.equal(doc.sessions[0].tok, 80);
+    assert.deepEqual(["in", "out", "cw", "cr"].map((k) => doc.rows.reduce((sum, r) => sum + r[k], 0)), [20, 15, 5, 40]);
+    const [group] = buildUsage(prepareDoc(doc), "day", "agent").groups;
+    assert.equal(group.label, "OpenCode");
+    assert.equal(group.T, 80);
   });
 
   it("tolerates an unreadable database", (t) => {
