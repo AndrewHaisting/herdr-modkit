@@ -22,7 +22,7 @@ Track quota limits, token usage and active agents in Herdr.
 | Antigravity | `agy usage --json` | Local transcripts and conversation summaries |
 | OpenCode v2 | Unsupported | Local database read with `sqlite3` |
 
-The dashboard breaks down local activity by project, model and session. For agents with quota data, it also shows how quickly you’re using your quota and when it resets. Herdr supplies the list of working agents.
+The dashboard charts local token usage over time, broken down by model, project or agent, with estimated costs. For agents with quota data, it also shows how quickly you’re using your quota and when it resets. Herdr supplies the list of working agents.
 
 ## Setup
 

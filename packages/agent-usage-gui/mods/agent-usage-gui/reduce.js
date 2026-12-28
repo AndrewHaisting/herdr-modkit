@@ -1,15 +1,15 @@
-// reduce.js: pure aggregation of collector output into ranges, charts, projects, models,
-// sessions, and heatmap data for Claude, Codex, Antigravity, and OpenCode.
-
-import { DAY_MS, HOUR_MS } from "./pace.js";
+// reduce.js: normalizes collector output into rows and projects, and builds the activity heatmap,
+// for Claude, Codex, Antigravity, and OpenCode.
 
 export const AGENTS = ["claude", "codex", "antigravity", "opencode"];
 
+// Colors are listed in AGENTS order in the Usage chart, where neighbours were checked for color
+// vision deficiencies.
 export const AGENT_META = {
-  claude: { id: "claude", label: "Claude", short: "Claude", color: "#e3814f", icon: "mods/agent-usage-gui/claude.svg" },
-  codex: { id: "codex", label: "ChatGPT", short: "ChatGPT", color: "#22a99a", icon: "mods/agent-usage-gui/codex.svg" },
-  opencode: { id: "opencode", label: "OpenCode", short: "OpenCode", color: "#b895ff", icon: "mods/agent-usage-gui/opencode.svg" },
-  antigravity: { id: "antigravity", label: "Antigravity", short: "AGY", color: "#5b8def", icon: "mods/agent-usage-gui/agy.svg" },
+  claude: { label: "Claude", color: "#e07c48", icon: "mods/agent-usage-gui/claude.svg" },
+  codex: { label: "ChatGPT", color: "#22a99a", icon: "mods/agent-usage-gui/codex.svg" },
+  opencode: { label: "OpenCode", color: "#e24d8b", icon: "mods/agent-usage-gui/opencode.svg" },
+  antigravity: { label: "Antigravity", color: "#5b8def", icon: "mods/agent-usage-gui/agy.svg" },
 };
 
 export const RANGES = [
@@ -20,7 +20,7 @@ export const RANGES = [
 ];
 
 export const MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-export const HEATMAP_WEEKS = 26;
+const HEATMAP_WEEKS = 26;
 
 const SCRATCH_PREFIXES = ["/tmp/", "/private/tmp/", "/private/var/", "/var/folders/"];
 const SCRATCH_KEY = "__other__";
@@ -30,12 +30,12 @@ function dayMs(d) {
   return new Date(y, m - 1, dd).getTime();
 }
 
-function shiftDay(ms, delta) {
+export function shiftDay(ms, delta) {
   const t = new Date(ms);
   return new Date(t.getFullYear(), t.getMonth(), t.getDate() + delta).getTime();
 }
 
-function mondayOf(ms) {
+export function mondayOf(ms) {
   const t = new Date(ms);
   return new Date(t.getFullYear(), t.getMonth(), t.getDate() - ((t.getDay() + 6) % 7)).getTime();
 }
@@ -91,13 +91,13 @@ export function prepareDoc(doc) {
   const projectKey = (rawPath) => {
     if (isScratchOrHome(rawPath)) {
       if (!projects.has(SCRATCH_KEY)) {
-        projects.set(SCRATCH_KEY, { key: SCRATCH_KEY, name: "Other folders", sub: "", path: null });
+        projects.set(SCRATCH_KEY, { key: SCRATCH_KEY, name: "Other folders", sub: "" });
       }
       return SCRATCH_KEY;
     }
     const clean = rawPath.replace(/\/+$/, "");
     if (!projects.has(clean)) {
-      projects.set(clean, { key: clean, name: baseName(clean), sub: "", path: clean, parent: parentName(clean) });
+      projects.set(clean, { key: clean, name: baseName(clean), sub: "", parent: parentName(clean) });
     }
     return clean;
   };
@@ -115,8 +115,7 @@ export function prepareDoc(doc) {
     }
     const p = projectKey(r.project);
     const agent = AGENTS.includes(r.agent) ? r.agent : "claude";
-    const tok = [r.in || 0, r.out || 0, r.cw || 0, r.cr || 0];
-    const T = tok[0] + tok[1] + tok[2] + tok[3];
+    const T = (r.in || 0) + (r.out || 0) + (r.cw || 0) + (r.cr || 0);
     const cost = typeof r.cost === "number" ? r.cost : 0;
     rows.push({
       day: dm,
@@ -124,9 +123,7 @@ export function prepareDoc(doc) {
       agent,
       p,
       model: r.model || "unknown",
-      sub: Boolean(r.sub),
       n: r.n || 0,
-      tok,
       T,
       cost,
       est: Boolean(r.est),
@@ -148,219 +145,25 @@ export function prepareDoc(doc) {
     }
   }
 
-  const sessions = (Array.isArray(doc?.sessions) ? doc.sessions : []).map((s) => ({
-    ...s,
-    p: projectKey(s.project),
-  }));
-
   return {
     now,
     firstDay,
     rows,
-    sessions,
     projects: Object.fromEntries(projects),
     limits: doc?.limits ?? {},
-    took: doc?.took ?? null,
   };
 }
 
 /**
- * Aggregates data for a chosen range, optional agent filter, and optional project filter.
+ * Builds a 26-week (half-year) activity heatmap grid across all agents and projects.
  */
-export function buildRangeView(data, rangeId = "week", { agent = null, project = null } = {}) {
-  const now = data.now;
-  const today = shiftDay(now, 0);
-
-  let from;
-  let hourly = false;
-  if (rangeId === "day") {
-    hourly = true;
-    from = now - DAY_MS;
-  } else if (rangeId === "week") {
-    from = shiftDay(today, -6);
-  } else if (rangeId === "month") {
-    from = shiftDay(today, -29);
-  } else {
-    from = data.firstDay ?? today;
-  }
-
-  const inRange = hourly
-    ? (r) => r.t !== null && r.t + HOUR_MS > from && r.t <= now
-    : (r) => r.day >= from && r.day <= today;
-
-  const rangeRows = data.rows.filter(inRange);
-
-  // Per-agent totals for the whole range (filtered by project if active, so agent pills stay clickable)
-  const agentBase = project ? rangeRows.filter((r) => r.p === project) : rangeRows;
-  const byAgent = {};
-  for (const a of AGENTS) byAgent[a] = { agent: a, T: 0, cost: 0, est: false, n: 0 };
-  let agentGrandT = 0;
-  for (const r of agentBase) {
-    const g = byAgent[r.agent];
-    g.T += r.T;
-    g.cost += r.cost;
-    if (r.est) g.est = true;
-    g.n += r.n;
-    agentGrandT += r.T;
-  }
-  const agentsSummary = AGENTS.map((a) => ({
-    ...byAgent[a],
-    share: agentGrandT > 0 ? byAgent[a].T / agentGrandT : 0,
-  }));
-
-  // Rows filtered by both agent and project
-  const activeRows = rangeRows.filter((r) => (!agent || r.agent === agent) && (!project || r.p === project));
-
-  let T = 0;
-  let cost = 0;
-  let estCost = 0;
-  let n = 0;
-  let subT = 0;
-  const tok = [0, 0, 0, 0];
-  for (const r of activeRows) {
-    T += r.T;
-    cost += r.cost;
-    if (r.est) estCost += r.cost;
-    n += r.n;
-    if (r.sub) subT += r.T;
-    for (let i = 0; i < 4; i++) tok[i] += r.tok[i];
-  }
-
-  // Time-series bars stacked in AGENTS order
-  let bars = [];
-  let unit = "day";
-  let slotFn;
-  if (hourly) {
-    unit = "hour";
-    const h0 = new Date(Math.floor(now / HOUR_MS) * HOUR_MS - 23 * HOUR_MS);
-    h0.setMinutes(0, 0, 0);
-    const first = h0.getTime();
-    for (let i = 0; i < 24; i++) {
-      bars.push({ at: first + i * HOUR_MS, byAgent: AGENTS.map(() => 0), total: 0, cost: 0, n: 0 });
-    }
-    slotFn = (r) => {
-      const i = Math.floor((r.t - first) / HOUR_MS);
-      return i >= 0 && i < 24 ? i : -1;
-    };
-  } else {
-    const span = Math.round((today - from) / DAY_MS) + 1;
-    const weekly = rangeId === "all" && span > 65;
-    unit = weekly ? "week" : "day";
-    const slotOf = new Map();
-    let cur = weekly ? mondayOf(from) : from;
-    while (cur <= today) {
-      slotOf.set(cur, bars.length);
-      bars.push({ at: cur, byAgent: AGENTS.map(() => 0), total: 0, cost: 0, n: 0 });
-      cur = shiftDay(cur, weekly ? 7 : 1);
-    }
-    slotFn = (r) => slotOf.get(weekly ? mondayOf(r.day) : r.day) ?? -1;
-  }
-
-  for (const r of activeRows) {
-    const idx = slotFn(r);
-    if (idx < 0) continue;
-    const b = bars[idx];
-    const ai = AGENTS.indexOf(r.agent);
-    if (ai >= 0) b.byAgent[ai] += r.T;
-    b.total += r.T;
-    b.cost += r.cost;
-    b.n += r.n;
-  }
-  const maxBar = bars.reduce((m, b) => Math.max(m, b.total), 0);
-
-  // Projects breakdown (respects agent filter, ignores project filter so user can switch projects)
-  const projRows = agent ? rangeRows.filter((r) => r.agent === agent) : rangeRows;
-  const projMap = new Map();
-  let projGrandT = 0;
-  for (const r of projRows) {
-    let p = projMap.get(r.p);
-    if (!p) {
-      const meta = data.projects[r.p] || { key: r.p, name: baseName(r.p), sub: "", path: null };
-      p = { ...meta, T: 0, cost: 0, est: false, n: 0, byAgent: AGENTS.map(() => 0) };
-      projMap.set(r.p, p);
-    }
-    p.T += r.T;
-    p.cost += r.cost;
-    if (r.est) p.est = true;
-    p.n += r.n;
-    const ai = AGENTS.indexOf(r.agent);
-    if (ai >= 0) p.byAgent[ai] += r.T;
-    projGrandT += r.T;
-  }
-  const projects = [...projMap.values()]
-    .sort((a, b) => b.T - a.T || b.n - a.n)
-    .map((p) => ({ ...p, share: projGrandT > 0 ? p.T / projGrandT : 0 }));
-
-  // Models breakdown grouped by agent
-  const modelGroups = {};
-  for (const a of AGENTS) modelGroups[a] = { agent: a, T: 0, cost: 0, est: false, map: new Map() };
-  for (const r of activeRows) {
-    const g = modelGroups[r.agent];
-    g.T += r.T;
-    g.cost += r.cost;
-    if (r.est) g.est = true;
-    let m = g.map.get(r.model);
-    if (!m) {
-      m = { id: r.model, name: formatModelName(r.model), agent: r.agent, T: 0, cost: 0, est: false, n: 0 };
-      g.map.set(r.model, m);
-    }
-    m.T += r.T;
-    m.cost += r.cost;
-    if (r.est) m.est = true;
-    m.n += r.n;
-  }
-  const modelsByAgent = AGENTS.map((a) => {
-    const g = modelGroups[a];
-    const list = [...g.map.values()]
-      .filter((m) => m.T > 0)
-      .sort((x, y) => y.T - x.T)
-      .map((m) => ({ ...m, share: T > 0 ? m.T / T : 0 }));
-    return { agent: a, T: g.T, cost: g.cost, est: g.est, models: list };
-  }).filter((g) => g.models.length > 0);
-
-  // Biggest sessions in range
-  const sessFrom = hourly ? from : from;
-  const sessions = data.sessions
-    .filter((s) => s.last >= sessFrom && s.last <= now + HOUR_MS && (!agent || s.agent === agent) && (!project || s.p === project))
-    .sort((a, b) => b.tok - a.tok)
-    .slice(0, 8)
-    .map((s) => ({
-      ...s,
-      projectName: data.projects[s.p]?.name ?? baseName(s.project),
-      modelName: formatModelName(s.model),
-    }));
-
-  return {
-    rangeId,
-    unit,
-    T,
-    tok,
-    cost,
-    est: estCost >= 0.05 * cost && cost > 0,
-    n,
-    subShare: T > 0 ? subT / T : 0,
-    agentsSummary,
-    bars,
-    maxBar,
-    projects,
-    modelsByAgent,
-    sessions,
-    empty: activeRows.length === 0,
-  };
-}
-
-/**
- * Builds a 26-week (half-year) activity heatmap grid across all (or filtered) agents.
- */
-export function buildHeatmap(data, { agent = null, project = null } = {}) {
+export function buildHeatmap(data) {
   const today = shiftDay(data.now, 0);
   const first = shiftDay(mondayOf(today), -7 * (HEATMAP_WEEKS - 1));
   const byDay = new Map();
 
   for (const r of data.rows) {
     if (r.day < first || r.day > today) continue;
-    if (agent && r.agent !== agent) continue;
-    if (project && r.p !== project) continue;
     const d = byDay.get(r.day) ?? { T: 0, cost: 0, n: 0 };
     d.T += r.T;
     d.cost += r.cost;
