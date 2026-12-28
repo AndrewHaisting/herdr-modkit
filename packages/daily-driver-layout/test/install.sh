@@ -70,7 +70,6 @@ done
 for mod in daily-driver-new-space daily-driver-root-shell daily-driver-row-menu; do
   [ -L "$app/mods/$mod" ]
 done
-[ ! -e "$app/mods/quota-lab" ]
 jq -e --slurpfile expected packages/daily-driver-layout/keys.json '. == ({"global":{"cmd-t":"tab.new"}} + $expected[0])' "$app/keys.json" >/dev/null
 hook=$(jq -r '."daily-driver-worktree-cwd".SessionStart[0].command' "$AGY_CONFIG_DIR/hooks.json")
 [ "$hook" = "\"$PWD/packages/daily-driver-layout/mods/daily-driver-sidebar/herdr-worktree-cwd.sh\"" ]

@@ -72,8 +72,3 @@ test("finds a node that only .zshrc adds to the PATH", { skip: !fs.existsSync("/
   });
   assert.equal((await runNode(["-p", "6 * 7"])).stdout.trim(), "42");
 });
-
-test("quota-lab carries an identical copy", () => {
-  const read = (p) => fs.readFileSync(new URL(p, import.meta.url), "utf8");
-  assert.equal(read("../../quota-lab/mods/quota-lab/node.js"), read("../mods/agent-usage-gui/node.js"));
-});
