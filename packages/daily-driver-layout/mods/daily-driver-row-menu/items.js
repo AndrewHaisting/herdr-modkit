@@ -17,10 +17,10 @@ export function terminalMenuItems({ pane, terminal } = {}, { panes, terminals })
   const term = terminals.find((k) => k.address === terminal);
   const parent = term?.parent && terminals.find((k) => k.address === term.parent);
   const toProgram = term?.labels?.["herdr.right-click"] === "program";
-  // A terminal shown outside a tab has no pane to rename, split, zoom or close.
-  const inTab = panes.some((p) => p.pane === pane);
+  // A standalone terminal has no pane to rename, split, zoom or close.
+  const hasPane = panes.some((p) => p.pane === pane);
   return [
-    ...(inTab ? [
+    ...(hasPane ? [
       { label: "Rename", icon: "square-pen", command: "pane.rename", args: { pane } },
       { label: "Split right", icon: "panel-right", command: "pane.split", args: { direction: "right", pane } },
       { label: "Split down", icon: "panel-bottom", command: "pane.split", args: { direction: "down", pane } },
@@ -31,7 +31,7 @@ export function terminalMenuItems({ pane, terminal } = {}, { panes, terminals })
       command: "terminal.right_click", args: { terminal, to: toProgram ? "menu" : "program" },
     }] : []),
     ...(parent ? [{ label: `Send back to ${parent.name || parent.address}`, icon: "terminal", command: "terminal.park", args: { terminal } }] : []),
-    ...(inTab ? [closeItem("Close pane", "daily-driver-pane.close-pane")] : []),
+    ...(hasPane ? [closeItem("Close pane", "daily-driver-pane.close-pane")] : []),
   ];
 }
 

@@ -46,6 +46,23 @@ jq -e --arg s "$section" --slurpfile orig "$tmp/original" '. == ($orig[0] | .[$s
 [ -f "$HERDR_APP_HOME/mods/agent-usage-gui/mod.json" ]
 [ ! -e "$HERDR_APP_HOME/layouts/daily-driver-layout.json" ]
 
+# Updating linked mods leaves the previous layout binding and original backup in place.
+for action in remove reinstall custom; do
+  mkdir -p "$state"
+  echo '{"layout:daily-driver-layout":{"cmd-w":"pane.zoom"}}' > "$state/daily-driver-layout.keys.json"
+  echo '{"layout:daily-driver-layout":{"cmd-w":"daily-driver-pane.close-tab"}}' > "$keys"
+  expected=pane.zoom
+  if [ "$action" = reinstall ]; then
+    ./herdr-modkit install daily-driver-layout >/dev/null
+    jq -e --arg s "$section" '.[$s]["cmd-w"] == "daily-driver-pane.close-pane"' "$keys" >/dev/null
+  elif [ "$action" = custom ]; then
+    expected=pane.split:right
+    echo '{"layout:daily-driver-layout":{"cmd-w":"pane.split:right"}}' > "$keys"
+  fi
+  ./herdr-modkit remove daily-driver-hotkeys >/dev/null
+  jq -e --arg s "$section" --arg value "$expected" '. == {($s):{"cmd-w":$value}}' "$keys" >/dev/null
+done
+
 # Both moving to the new package and opting out restore pre-split bindings.
 for action in upgrade remove; do
   mkdir -p "$state" "$HERDR_APP_HOME/.cellar"

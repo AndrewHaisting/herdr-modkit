@@ -4,7 +4,7 @@
 // Rows come from live folders, not from Herdr's spaces: a terminal that changes directory
 // moves under the one it's now in, and a directory goes when nothing runs there. Inside Git
 // all worktrees share the main checkout’s row.
-// The terminals' real spaces and tabs don't change (see directories.js).
+// Terminals stay in place (see directories.js).
 // Grouped by machine, each with a button that opens a directory there; drag a machine's header to reorder. Under each
 // agent, its context, model and effort, then its branch. Click to
 // fold or open a directory, drag to reorder, right-click for its space's menu when it is
@@ -16,7 +16,7 @@ import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { home, checking, readTextFile, spaces, machines, panes, agents, terminals, focused, setAgentOrder, nextCommand, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
 import { arrangeItems, base, folderLabel, groupByDirectory, keepOrder, moveTo, orderDirectories, orderMachines, placeKey, projectRoot, reportedRoots } from "./directories.js";
 import { modelInfo, modelLabel, nextModel } from "./models.js";
-import { lookedAt, pickSidebarTarget, withUnread } from "./navigation.js";
+import { isFocusedItem, lookedAt, pickSidebarTarget, withUnread } from "./navigation.js";
 
 // Open directory buttons: this computer asks for a folder (mods/daily-driver-new-space); other machines as before.
 const newSpace = (m) => m ? run("space.new", { machine: m }) : openOverlay({ mod: "daily-driver-new-space", kind: "dialog", width: 260, height: 56, props: { local: true } });
@@ -893,13 +893,12 @@ export default class Spaces extends View {
     return rows;
   }
 
-  // The active directory holds the focused terminal, else something in the shown tab, else the shown space.
+  // Prefer the focused pane’s directory, then the active space.
   markActive(dirs) {
     const f = this.focusNow;
     const s = spaces().find((x) => x.active);
     const has = (test) => dirs.find((d) => d.items.some(test));
-    const active = (f && has((i) => (f.pane ? i.pane === f.pane : i.address === f.terminal)))
-      ?? (f && has((i) => i.tab === f.tab)) ?? (s && dirs.find((d) => d.spaces.has(s.id)));
+    const active = has((i) => isFocusedItem(i, f)) ?? (s && dirs.find((d) => d.spaces.has(s.id)));
     if (active) active.active = true;
     this.activeId = active?.id;
   }
@@ -1159,7 +1158,7 @@ export default class Spaces extends View {
     const items = [];
     const kept = [];
     const placed = new Set();
-    // Pane order, so agents and plain terminals sit in the order their tabs and splits do.
+    // Pane order, so agents and plain terminals sit in layout order.
     for (const p of ps) {
       if (!p.terminal) continue;
       if (nested.has(p.terminal)) {
@@ -1186,7 +1185,7 @@ export default class Spaces extends View {
       // A plain shell is called by its folder; a program in front (nvim, htop) keeps its name.
       const plain = Boolean(p.program?.shell);
       const label = p.name || (plain ? (p.cwd ? folderLabel(p.cwd, machineOf.get(space) ? null : home()) : "Terminal") : p.program?.name || p.title);
-      items.push({ shell: true, space, tab: p.tab, pane: p.pane, address: p.terminal, program: p.program, focused: p.focused, label, cwd: p.cwd, status: null, place: placeOf(space, p.cwd) });
+      items.push({ shell: true, space, pane: p.pane, address: p.terminal, program: p.program, focused: p.focused, label, cwd: p.cwd, status: null, place: placeOf(space, p.cwd) });
     }
     // Agents panes() didn't place.
     for (const a of list) {
@@ -1295,9 +1294,7 @@ export default class Spaces extends View {
         .when(!open, (el) => el.child(String(subs.length)))))
       .when(Boolean(a.since), (el) => el.child(div().flex_none().text_size(11 * FS).text_color(t.dim).child(duration(Date.now() - a.since))))
       .child(agentStatus(t, a.status));
-    // The one selected row: the focused pane (falling back to agent/tab if no pane is focused).
-    const f = this.focusNow;
-    const sel = Boolean(f) && (f.pane ? f.pane === a.pane : f.agent ? f.agent === a.address : f.tab === a.tab);
+    const sel = isFocusedItem(a, this.focusNow);
     return this.draggable(v_flex().id(`ag-${a.address}`), w, a.address, t)
       .pl(AGENT_PAD)
       .pr(8)
@@ -1371,8 +1368,7 @@ export default class Spaces extends View {
     const pic = sh.program?.icon && !sh.program.shell
       ? agentIcon(sh, 14, t.muted)
       : svg("mods/workspace-chrome/terminal.svg").size(14).flex_none().text_color(t.dim);
-    const f = this.focusNow;
-    const sel = Boolean(f) && (f.pane ? f.pane === sh.pane : f.terminal === sh.address);
+    const sel = isFocusedItem(sh, this.focusNow);
     return this.draggable(v_flex().id(`sh-${sh.address}`), w, sh.address, t)
       .pl(34)
       .pr(8)
@@ -1529,7 +1525,7 @@ export default class Spaces extends View {
           this.dirOrder = moveTo(this.dirOrder, from, w.id);
           localStorage.setItem("directories.order", JSON.stringify(this.dirOrder.filter((id) => this.rowIds.includes(id))));
         } else if (from === w.id && kids > 0) {
-          // A click folds or opens it; switching tabs is done from its agents.
+          // A click folds or opens it; select an agent to focus its pane.
           this.dirFolded.has(w.id) ? this.dirFolded.delete(w.id) : this.dirFolded.add(w.id);
           localStorage.setItem("directories.folded", JSON.stringify([...this.dirFolded]));
         } else if (from === w.id) this.open(w);

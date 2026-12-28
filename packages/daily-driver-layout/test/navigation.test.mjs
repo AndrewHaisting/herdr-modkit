@@ -19,12 +19,12 @@ test("needsAttention matches blocked and done agents only", () => {
   assert.equal(needsAttention(shell("s")), false);
 });
 
-test("isFocusedItem matches pane, agent, terminal, or tab", () => {
+test("isFocusedItem matches a pane, agent or terminal and ignores shared layout identifiers", () => {
   const a = agent("a1");
   const s = shell("s1");
   assert.equal(isFocusedItem(a, { pane: "p-a1" }), true);
   assert.equal(isFocusedItem(a, { agent: "a1" }), true);
-  assert.equal(isFocusedItem(a, { tab: "t-a1" }), true);
+  assert.equal(isFocusedItem(a, { tab: "t-a1" }), false);
   assert.equal(isFocusedItem(a, { pane: "p-other", agent: "a1" }), false);
   assert.equal(isFocusedItem(s, { pane: "p-s1" }), true);
   assert.equal(isFocusedItem(s, { terminal: "s1" }), true);

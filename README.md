@@ -7,7 +7,7 @@ A collection of herdr mods. Take what you want, leave what you don't
 
 | Package                                                         | Stability           | What it does                                                                                                             |
 | --------------------------------------------------------------- | ------------------- | ------------------------------------------------------------------------------------------------------------------------ |
-| [daily&#8209;driver&#8209;layout](packages/daily-driver-layout) | In&nbsp;Development | A custom layout that uses the sidebar for navigation instead of tabs. Includes `agent-usage-gui` as part of the sidebar. |
+| [daily&#8209;driver&#8209;layout](packages/daily-driver-layout) | In&nbsp;Development | A custom layout for navigating panes from the sidebar. Includes `agent-usage-gui` as part of the sidebar. |
 | [agent&#8209;usage&#8209;gui](packages/agent-usage-gui)         | In&nbsp;Development | Track quotas, pace, tokens, projects, models, and activity across various agentic CLIs and subscriptions.                |
 
 ## Quickstart

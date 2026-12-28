@@ -16,12 +16,11 @@ export function withUnread(item, unread) {
 export function isFocusedItem(item, focus) {
   if (!item || !focus) return false;
   if (focus.pane) return item.pane === focus.pane;
-  if (item.shell) return focus.terminal === item.address;
-  return focus.agent ? focus.agent === item.address : focus.tab === item.tab;
+  return (focus.agent ?? focus.terminal) === item.address;
 }
 
 // The item whose terminal is really in front of the person, or null: what a pane shows for now
-// (terminal.show) counts, sharing a tab with the focus doesn't.
+// (terminal.show) counts, a neighboring pane doesn't.
 export function lookedAt(items, focus) {
   const address = focus?.shown ?? focus?.terminal ?? focus?.agent;
   return (address && items.find((i) => i.address === address)) || null;

@@ -213,7 +213,12 @@ remove_keys() {
   jq --slurpfile p "$pkeys" --slurpfile s "$saved" '
     reduce ($p[0] | to_entries[]) as $sec (.;
       reduce ($sec.value | to_entries[]) as $k (.;
-        if ($s[0][$sec.key] // {} | has($k.key)) and .[$sec.key][$k.key] == $k.value then
+        # Linked installs can still have the old Cmd+W action after a pull.
+        .[$sec.key][$k.key] as $current |
+        if ($s[0][$sec.key] // {} | has($k.key)) and
+          ($current == $k.value or
+            ($sec.key == "layout:daily-driver-layout" and $k.key == "cmd-w" and
+             $k.value == "daily-driver-pane.close-pane" and $current == "daily-driver-pane.close-tab")) then
           ($s[0][$sec.key][$k.key]) as $old
           | if $old == null then del(.[$sec.key][$k.key]) else .[$sec.key][$k.key] = $old end
         else . end)

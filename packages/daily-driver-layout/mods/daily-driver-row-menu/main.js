@@ -5,7 +5,7 @@
 
 import { View, div, svg } from "gpui-kit";
 import { v_flex, h_flex } from "gpui-base";
-import { run, props, keys, window, closeOverlay, openOverlay, panes, theme, shared, setShared, spaces, terminals } from "herdr";
+import { run, props, keys, window, closeOverlay, openOverlay, panes, theme, shared, setShared, terminals } from "herdr";
 import { closeRequest } from "./closing.js";
 import { menuItems, setUnread, shortcut, terminalMenuItems, UNREAD } from "./items.js";
 
@@ -24,7 +24,7 @@ export default class RowMenu extends View {
       const live = new Set(terminals().filter((k) => k.state === "live").map((k) => k.address));
       setShared(UNREAD, setUnread(shared(UNREAD), target.terminal, item.unread, live));
     } else if (item.close) {
-      const request = closeRequest({ scope: "pane", pane: target.pane, panes: panes(), terminals: terminals(), spaces: spaces() });
+      const request = closeRequest({ pane: target.pane, panes: panes(), terminals: terminals() });
       if (request?.confirm) openOverlay({ mod: "confirm", kind: "dialog", width: 400, height: 170, props: request.confirm });
       else if (request) run(request.command.name, request.command.args);
     } else run(item.command, item.args);
