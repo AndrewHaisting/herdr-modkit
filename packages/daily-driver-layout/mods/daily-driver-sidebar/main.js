@@ -1271,7 +1271,6 @@ export default class Spaces extends View {
     };
     // Folded: the chevron says how many helpers, colored by the most urgent.
     const top = subs.map((s) => kidStatus(s.t, this.listed)).reduce((m, st) => ((AG_RANK[st] ?? 0) > (AG_RANK[m] ?? 0) ? st : m), null);
-    const machine = a.address.includes("/") ? a.address.split("/")[0] : null;
     const line = h_flex()
       .h(24)
       .flex_none()
@@ -1279,7 +1278,6 @@ export default class Spaces extends View {
       .gap(8)
       .child(div().flex_1().min_w(0).truncate().text_color(idle ? t.muted : t.foreground).child(a.label))
       .when(a.pinned, (el) => el.child(pinMark(t)))
-      .when(Boolean(machine), (el) => el.child(div().flex_none().text_size(10 * FS).text_color(t.dim).child(machine)))
       .when(subs.length > 0, (el) => el.child(div().id(`ag-fold-${a.address}`).h(18).px(3).gap(3).flex().flex_none().items_center().rounded(4)
         .text_size(11 * FS).text_color(open ? t.dim : (t[top] ?? t.dim)).hover((s) => s.bg(t.hover).text_color(t.foreground))
         // Keep the press from starting a drag.
