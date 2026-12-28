@@ -7,7 +7,7 @@
 // The terminals' real spaces and tabs don't change (see directories.js).
 // Grouped by machine when more than one is known; drag a machine's header to reorder. After a directory's name,
 // "N behind origin" when local main lags origin's (fetched every 5 minutes); under each
-// agent, its context, model and effort, then its branch and drift from local main. Click to
+// agent, its context, model and effort, then its branch. Click to
 // fold or open a directory, drag to reorder, right-click for its space's menu when it is
 // exactly one space. Right-click an agent or terminal to pin it, mark it unread, rename or
 // close it (mods/daily-driver-row-menu).
@@ -401,7 +401,7 @@ export function tone(t, status) {
 
 export default class Spaces extends View {
   init(_props, cx) {
-    this.git = {}; // placeKey -> { name, branch, repo, linked, top, base, mainBehind, drift }, null: not a repo
+    this.git = {}; // placeKey -> { name, branch, repo, linked, top, base, mainBehind }, null: not a repo
     this.checked = {}; // placeKey -> when it was last looked at
     this.unsure = new Set(); // placeKeys git couldn't answer for (a machine away)
     this.pending = new Set(); // placeKeys to look at next
@@ -841,10 +841,8 @@ export default class Spaces extends View {
     }
   }
 
-  // How this checkout compares to the local default branch (main, or master):
-  // lines added and removed since it left local main, committed, uncommitted and
-  // untracked; and how many commits origin's copy has that local main doesn't.
-  // {} when there's no local main.
+  // How many commits origin's copy of the default branch (main, or master) has that
+  // the local one doesn't. {} when there's no local one.
   async vsMain(cwd, on) {
     const git = (args) => exec("git", ["--no-optional-locks", ...args], { cwd, on });
     // origin/HEAD names the default branch; without it, main then master.
@@ -858,26 +856,9 @@ export default class Spaces extends View {
     }
     if (!base) return {};
     const local = `refs/heads/${base}`, remote = `refs/remotes/origin/${base}`;
-    const [behind, mb] = await both(
-      git(["rev-list", "--count", `${local}..${remote}`]),
-      git(["merge-base", local, "HEAD"]),
-    );
+    const behind = await git(["rev-list", "--count", `${local}..${remote}`]);
     // No origin/<base> (no remote, or never fetched): nothing to say about it.
-    const out = { base, mainBehind: behind.code === 0 ? Number(behind.stdout.trim()) || 0 : 0, drift: null };
-    if (mb.code !== 0 || !mb.stdout.trim()) return out;
-    // From where this checkout left local main to the files on disk, so a branch's
-    // commits and its uncommitted edits both count, and main's own later commits don't.
-    const d = await git(["diff", "--shortstat", mb.stdout.trim()]);
-    if (d.code !== 0) return out;
-    // Lines in new files git doesn't track yet (git diff can't see them), as a commit
-    // would count them. Ignored files and binary ones (grep -I) are left out.
-    const fresh = await exec("sh", ["-c", "git --no-optional-locks ls-files --others --exclude-standard -z | xargs -0 grep -I -H -c '' --"], { cwd, on });
-    const newLines = fresh.stdout.split("\n").reduce((sum, l) => sum + (Number(l.slice(l.lastIndexOf(":") + 1)) || 0), 0);
-    out.drift = {
-      added: Number(/(\d+) insertion/.exec(d.stdout)?.[1] ?? 0) + newLines,
-      removed: Number(/(\d+) deletion/.exec(d.stdout)?.[1] ?? 0),
-    };
-    return out;
+    return { base, mainBehind: behind.code === 0 ? Number(behind.stdout.trim()) || 0 : 0 };
   }
 
   // Fetches origin's default branch now and then, then looks at the repo's places again.
@@ -1469,11 +1450,8 @@ export default class Spaces extends View {
         .when(sh.unread, (el) => el.child(agentStatus(t, sh.status))));
   }
 
-  // Under an agent: "⑂ feature-login · +120 −45" (diff vs local base),
-  // omitting zero counts and hiding the suffix when both are 0.
+  // Under an agent: "⑂ feature-login".
   gitLine(id, g, t) {
-    const d = g.drift;
-    const hasDrift = Boolean(d && (d.added > 0 || d.removed > 0));
     return h_flex()
       .id(`ag-git-${id}`)
       .h(DETAIL_H)
@@ -1484,11 +1462,7 @@ export default class Spaces extends View {
       .text_color(t.dim)
       .child(h_flex().w(DETAIL_ICON).flex_none().justify_center()
         .child(svg("mods/workspace-chrome/branch.svg").size(14).flex_none().text_color(t.accent)))
-      .child(div().min_w(0).flex_initial().truncate().text_size(11.5 * FS).font_medium().text_color(t.accent).child(g.branch ?? "detached"))
-      .when(hasDrift, (el) => el.child(h_flex().flex_none().gap(4)
-        .child(div().child("\u00b7"))
-        .when(d.added > 0, (row) => row.child(div().text_color(t.ansi2).child(`+${d.added}`)))
-        .when(d.removed > 0, (row) => row.child(div().text_color(t.ansi1).child(`\u2212${d.removed}`)))));
+      .child(div().min_w(0).flex_initial().truncate().text_size(11.5 * FS).font_medium().text_color(t.accent).child(g.branch ?? "detached"));
   }
 
   subRow({ sub: s }, t) {
