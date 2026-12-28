@@ -5,7 +5,7 @@
 // moves under the one it's now in, and a directory goes when nothing runs there. Inside Git
 // all worktrees share the main checkout’s row.
 // The terminals' real spaces and tabs don't change (see directories.js).
-// Grouped by machine when more than one is known; drag a machine's header to reorder. Under each
+// Grouped by machine, each with a button that opens a directory there; drag a machine's header to reorder. Under each
 // agent, its context, model and effort, then its branch. Click to
 // fold or open a directory, drag to reorder, right-click for its space's menu when it is
 // exactly one space. Right-click an agent or terminal to pin it, mark it unread, rename or
@@ -18,7 +18,7 @@ import { arrangeItems, base, folderLabel, groupByDirectory, keepOrder, moveTo, o
 import { modelInfo, modelLabel, nextModel } from "./models.js";
 import { lookedAt, pickSidebarTarget, withUnread } from "./navigation.js";
 
-// + buttons: this computer asks for a folder (mods/daily-driver-new-space); other machines as before.
+// Open directory buttons: this computer asks for a folder (mods/daily-driver-new-space); other machines as before.
 const newSpace = (m) => m ? run("space.new", { machine: m }) : openOverlay({ mod: "daily-driver-new-space", kind: "dialog", width: 260, height: 56, props: { local: true } });
 
 // Terminals marked unread, written by mods/daily-driver-row-menu and cleared here once looked at.
@@ -341,6 +341,9 @@ const sliding = (el, open, height) => el
   .opacity(open ? 1 : 0)
   .transition("height", { duration: FOLD_MS, easing: "ease-in-out" })
   .transition("opacity", { duration: 180, easing: open ? "ease-in" : "ease-out" });
+const openButton = (id, size, t) => h_flex().id(id).size(size).flex_none().items_center().justify_center().rounded(6)
+  .text_color(t.dim).hover((s) => s.bg(t.hover).text_color(t.foreground))
+  .child(svg("mods/daily-driver-sidebar/folder-open.svg").size(14));
 const railCell = (el) => h_flex().flex_none().justify_center().child(el);
 // Every place terminals and agents are in now: [{ id, key }], key being a placeKey. `id` is
 // the terminal, so a move is noticed; `root` marks a worktree an agent reported.
@@ -918,10 +921,10 @@ export default class Spaces extends View {
     return [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])];
   }
 
-  // Every machine with a header, in the order drawn; empty when there's only this computer.
+  // Every machine with a header, in the order drawn; empty on the rail when there's only this computer.
   machineNames(rows) {
     const remote = this.remoteMachines(rows);
-    return remote.length ? orderMachines(this.machineOrder, remote) : [];
+    return remote.length || !narrow() ? orderMachines(this.machineOrder, remote) : [];
   }
 
   // Directories in the order drawn: by machine once there are headers.
@@ -1017,7 +1020,7 @@ export default class Spaces extends View {
     return true;
   }
 
-  // The rows, under a header per machine once one isn't this computer.
+  // The rows, under a header per machine.
   grouped(t, collapsed) {
     const dirRows = this.ordered();
     // agent.next / agent.prev / agent.select follow the sidebar's order.
@@ -1088,6 +1091,9 @@ export default class Spaces extends View {
               .tooltip(repair?.error || "This machine was rebuilt or replaced. Click to connect to the new one.")
               .on_click((_e, cx) => { cx.stop_propagation(); this.reconnect(machine, cx); })
               .child(repair?.busy ? "Connecting…" : "Connect"))))
+          .when(connected, el => el.child(openButton(`machine-open-${m ?? "local"}`, 22, t)
+            .tooltip(`Open directory on ${m ?? "this computer"}`)
+            .on_click((_e, cx) => { cx.stop_propagation(); newSpace(m); })))
           .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none()));
       const empty = h_flex().id(`machine-new-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().rounded(ROW_RADIUS)
         .text_size(12 * FS).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
@@ -1613,12 +1619,10 @@ export default class Spaces extends View {
         this.machinePressed = this.machineOver = undefined;
         cx.notify();
       })
-      .child(h_flex().h(31).pl(16).pr(10).items_center().justify_between().text_size(11.5 * FS).text_color(t.dim)
-        .when(collapsed, el => el.pl(0).pr(0).justify_center())
-        .when(!collapsed, el => el.child("Directories"))
-        .child(div().id("space-new").size(26).flex_none().flex().items_center().justify_center().rounded(6).hover(s => s.bg(t.hover).text_color(t.foreground))
-          .on_click(() => run("mod.open", { name: "daily-driver-new-space" })).child(svg("mods/workspace-chrome/folder-plus.svg").size(14))))
-      .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
+      .when(collapsed, el => el.child(h_flex().h(31).flex_none().items_center().justify_center()
+        .child(openButton("space-new", 26, t).tooltip("Open directory")
+          .on_click(() => run("mod.open", { name: "daily-driver-new-space" })))))
+      .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pt(collapsed ? 0 : 6).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active directory out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })
         .on_mouse_up("left", (_e, cx) => { this.pressed = null; this.agPressed = null; this.agOver = null; this.machinePressed = this.machineOver = undefined; cx.notify(); })
