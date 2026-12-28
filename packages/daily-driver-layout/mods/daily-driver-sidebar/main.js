@@ -211,7 +211,7 @@ const CTX_EVERY = 8000;
 // full at 200k, green, yellow from 150k, red from 180k, dim when unknown.
 const ctxColor = (t, n) => (n == null ? t.dim : n >= 180000 ? t.ansi1 : n >= 150000 ? t.ansi3 : t.ansi2);
 const ctxShare = (n) => (n == null ? 0 : Math.min(1, n / 200000));
-// An agent row's icon, beside its title and detail lines, with the same space on both sides.
+// An agent or terminal row's icon, beside its title, with the same space on both sides.
 const AGENT_ICON = 27.5;
 const AGENT_PAD = 14;
 // An agent row: its title and context lines, and a branch line inside Git.
@@ -1182,9 +1182,8 @@ export default class Spaces extends View {
       }
       const space = spaceOfTab.get(p.tab);
       if (!space) continue;
-      // A plain shell is called by its folder; a program in front (nvim, htop) keeps its name.
-      const plain = Boolean(p.program?.shell);
-      const label = p.name || (plain ? (p.cwd ? folderLabel(p.cwd, machineOf.get(space) ? null : home()) : "Terminal") : p.program?.name || p.title);
+      // A plain shell is just "Terminal"; a program in front (nvim, htop) keeps its name.
+      const label = p.name || (p.program?.shell ? "Terminal" : p.program?.name || p.title);
       items.push({ shell: true, space, pane: p.pane, address: p.terminal, program: p.program, focused: p.focused, label, cwd: p.cwd, status: null, place: placeOf(space, p.cwd) });
     }
     // Agents panes() didn't place.
@@ -1370,7 +1369,7 @@ export default class Spaces extends View {
       : svg("mods/workspace-chrome/terminal.svg").size(14).flex_none().text_color(t.dim);
     const sel = isFocusedItem(sh, this.focusNow);
     return this.draggable(v_flex().id(`sh-${sh.address}`), w, sh.address, t)
-      .pl(34)
+      .pl(AGENT_PAD)
       .pr(8)
       .h(26)
       .py(1)
@@ -1383,8 +1382,9 @@ export default class Spaces extends View {
       .when(Boolean(sh.cwd), (s) => s.tooltip(sh.cwd))
       .on_mouse_down("right", () => this.rowMenu(sh))
       .on_click(() => { markRead(sh.address); run("pane.focus", { pane: sh.pane }); })
-      .child(h_flex().h(24).flex_none().items_center().gap(8)
-        .child(pic)
+      // The same icon slot as an agent row, so icons and titles line up.
+      .child(h_flex().h(24).flex_none().items_center().gap(AGENT_PAD)
+        .child(h_flex().w(AGENT_ICON).flex_none().items_center().justify_center().child(pic))
         .child(div().flex_1().min_w(0).truncate().text_color(sel || sh.unread ? t.foreground : t.muted).child(sh.label))
         .when(sh.pinned, (el) => el.child(pinMark(t)))
         .when(sh.unread, (el) => el.child(agentStatus(t, sh.status))));
