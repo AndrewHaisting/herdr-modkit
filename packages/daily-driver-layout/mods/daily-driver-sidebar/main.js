@@ -5,8 +5,7 @@
 // moves under the one it's now in, and a directory goes when nothing runs there. Inside Git
 // all worktrees share the main checkout’s row.
 // The terminals' real spaces and tabs don't change (see directories.js).
-// Grouped by machine when more than one is known; drag a machine's header to reorder. After a directory's name,
-// "N behind origin" when local main lags origin's (fetched every 5 minutes); under each
+// Grouped by machine when more than one is known; drag a machine's header to reorder. Under each
 // agent, its context, model and effort, then its branch. Click to
 // fold or open a directory, drag to reorder, right-click for its space's menu when it is
 // exactly one space. Right-click an agent or terminal to pin it, mark it unread, rename or
@@ -378,10 +377,6 @@ const FALLBACK = 60000;
 // run out of the app's open files (256 when started from the Dock on macOS) or
 // past a machine core's 16 running execs, and those spaces wait for FALLBACK.
 const AT_ONCE = 6;
-// How often each repo's origin is fetched in the background, so "main is N behind
-// origin" counts what origin has now, not what it had at the last manual fetch.
-const FETCH_EVERY = 5 * 60000;
-
 // Both runs, finished: a place isn't done while one of its runs still holds a slot.
 async function both(a, b) {
   const done = await Promise.allSettled([a, b]);
@@ -401,7 +396,7 @@ export function tone(t, status) {
 
 export default class Spaces extends View {
   init(_props, cx) {
-    this.git = {}; // placeKey -> { name, branch, repo, linked, top, base, mainBehind }, null: not a repo
+    this.git = {}; // placeKey -> { name, branch, repo, linked, top }, null: not a repo
     this.checked = {}; // placeKey -> when it was last looked at
     this.unsure = new Set(); // placeKeys git couldn't answer for (a machine away)
     this.pending = new Set(); // placeKeys to look at next
@@ -409,7 +404,6 @@ export default class Spaces extends View {
     this.ready = {}; // machine -> its layout was readable at the last look
     this.at = {}; // terminal -> its placeKey at the last look
     this.watching = new Map(); // local repos' pending folder watches
-    this.fetched = {}; // repo -> when its background fetch last started
     this.cwdOverride = {}; // local terminal address -> worktree evidence (from agy hook)
     this.sessionTrees = {};
     this.cwdSeen = new Set(); // terminal addresses checked for an override file
@@ -709,7 +703,7 @@ export default class Spaces extends View {
     for (const p of ps) {
       if (!inPane[p.pane]) continue;
       busy[p.pane] = p.status === "working" || !(p.program?.shell || p.program?.agent);
-      if (this.busy[p.pane] && !busy[p.pane]) for (const key of inPane[p.pane]) this.sameRepo(key, keys).forEach((k) => due.add(k));
+      if (this.busy[p.pane] && !busy[p.pane]) for (const key of inPane[p.pane]) due.add(key);
     }
     this.busy = busy;
     for (const m of machines()) {
@@ -724,12 +718,6 @@ export default class Spaces extends View {
       }
     }
     return due;
-  }
-
-  // `key` and the other places in its repo (a commit there moves their ahead/behind).
-  sameRepo(key, keys) {
-    const repo = this.git[key]?.repo;
-    return [key, ...(repo ? [...keys].filter((k) => this.git[k]?.repo === repo) : [])];
   }
 
   refreshMachines(cx) {
@@ -805,7 +793,7 @@ export default class Spaces extends View {
     });
   }
 
-  // One place's git: branch, its repo, and how it stands against local main.
+  // One place's git: its branch and its repo.
   async check(key, cx) {
     const [on, cwd] = JSON.parse(key);
     this.checked[key] = Date.now();
@@ -830,48 +818,13 @@ export default class Spaces extends View {
       const branch = await exec("git", ["symbolic-ref", "-q", "HEAD"], { cwd, on });
       const name = repoName(repo);
       const info = { name, branch: branch.code === 0 ? branch.stdout.trim().replace(/^refs\/heads\//, "") : "(detached)", repo: JSON.stringify([on, repo]), root: projectRoot(top, repo), top };
-      Object.assign(info, await this.vsMain(cwd, on));
       this.git[key] = info;
       if (!on) this.watch(repo, cx);
-      if (info.base) this.fetchOrigin(info.repo, info.base, cwd, on, cx);
     } catch {
       // Couldn't ask (the machine is away): keep what it showed, look again later.
       this.git[key] ??= null;
       this.unsure.add(key);
     }
-  }
-
-  // How many commits origin's copy of the default branch (main, or master) has that
-  // the local one doesn't. {} when there's no local one.
-  async vsMain(cwd, on) {
-    const git = (args) => exec("git", ["--no-optional-locks", ...args], { cwd, on });
-    // origin/HEAD names the default branch; without it, main then master.
-    const names = [];
-    const head = await git(["symbolic-ref", "-q", "refs/remotes/origin/HEAD"]);
-    if (head.code === 0 && head.stdout.trim()) names.push(head.stdout.trim().replace(/^refs\/remotes\/origin\//, ""));
-    names.push("main", "master");
-    let base = null;
-    for (const b of names) {
-      if ((await git(["rev-parse", "--verify", "-q", `refs/heads/${b}`])).code === 0) { base = b; break; }
-    }
-    if (!base) return {};
-    const local = `refs/heads/${base}`, remote = `refs/remotes/origin/${base}`;
-    const behind = await git(["rev-list", "--count", `${local}..${remote}`]);
-    // No origin/<base> (no remote, or never fetched): nothing to say about it.
-    return { base, mainBehind: behind.code === 0 ? Number(behind.stdout.trim()) || 0 : 0 };
-  }
-
-  // Fetches origin's default branch now and then, then looks at the repo's places again.
-  fetchOrigin(repo, base, cwd, on, cx) {
-    if (Date.now() - (this.fetched[repo] ?? 0) < FETCH_EVERY) return;
-    this.fetched[repo] = Date.now();
-    cx.spawn(async (cx) => {
-      try {
-        // No prompts: a remote that wants a password is skipped, not waited on.
-        const r = await exec("env", ["GIT_TERMINAL_PROMPT=0", "git", "fetch", "--quiet", "--no-tags", "origin", base], { cwd, on, timeout: 60000 });
-        if (r.code === 0) this.refreshGit(Object.keys(this.git).filter((k) => this.git[k]?.repo === repo), cx);
-      } catch {}
-    });
   }
 
   watch(repo, cx) {
@@ -931,7 +884,7 @@ export default class Spaces extends View {
     this.heldOn = new Set(held.map((i) => machineOf.get(i.space)));
     this.dirOrder = keepOrder(this.dirOrder, dirs.map((d) => d.id));
     this.markActive(dirs);
-    const rows = orderDirectories(dirs, this.dirOrder).map((w, i) => ({ w, i, g: w.g }));
+    const rows = orderDirectories(dirs, this.dirOrder).map((w, i) => ({ w, i }));
     this.rowIds = rows.map((r) => r.w.id);
     this.publish(dirs);
     return rows;
@@ -1161,18 +1114,6 @@ export default class Spaces extends View {
       before += items.length;
       return this.machineTarget(items, m, machineNames, t, folded ? 1 + guidance.length : items.length);
     });
-  }
-
-  // After a checkout's name: "3 behind origin" when local main has fallen behind origin's.
-  gitTail(g, t) {
-    const n = g.base ? g.mainBehind : 0;
-    return h_flex()
-      .flex_1()
-      .min_w(0)
-      .justify_end()
-      .text_size(11.5 * FS)
-      .gap(6)
-      .when(n > 0, (el) => el.child(div().flex_none().text_color(t.ansi3).tooltip(`${n} behind origin`).child(`${n} behind`)));
   }
 
   // The worktree an agent says it's in, when its provider tells.
@@ -1550,7 +1491,7 @@ export default class Spaces extends View {
       .child(svg(`mods/workspace-chrome/chevron-${folded ? "right" : "down"}.svg`).size(11).flex_none());
   }
 
-  row({ w, i, g, kids = 0 }, t) {
+  row({ w, i, kids = 0 }, t) {
     const fromIndex = this.pressed === null ? -1 : this.rowIds.indexOf(this.pressed);
     const label = folderLabel(w.dir, w.machine ? null : home());
     return this.lights(v_flex().id(`dir-${w.id}`), w.id)
@@ -1597,7 +1538,7 @@ export default class Spaces extends View {
           .gap(9)
           .items_center()
           .child(div().flex_initial().min_w(SIDE_MIN).truncate().text_color(t.foreground).tooltip(w.dir || "~").child(label))
-          .child(g ? this.gitTail(g, t) : div().flex_1())
+          .child(div().flex_1())
           .child(div().id(`launch-${w.id}`).flex_none().px(4).rounded(4).text_color(t.dim).hover(s => s.bg(t.hover).text_color(t.foreground))
             .tooltip(`New terminal or agent in ${w.dir || "~"}`)
             .on_mouse_down("left", (_e, cx) => cx.stop_propagation())
