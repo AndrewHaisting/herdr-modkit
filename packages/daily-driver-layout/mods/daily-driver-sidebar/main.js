@@ -5,7 +5,7 @@
 // moves under the one it's now in, and a directory goes when nothing runs there. Inside Git
 // all worktrees share the main checkout’s row.
 // The terminals' real spaces and tabs don't change (see directories.js).
-// Grouped by machine when more than one is known. After a directory's name,
+// Grouped by machine when more than one is known; drag a machine's header to reorder. After a directory's name,
 // "N behind origin" when local main lags origin's (fetched every 5 minutes); under each
 // agent, its context, model and effort, then its branch and drift from local main. Click to
 // fold or open a directory, drag to reorder, right-click for its space's menu when it is
@@ -15,7 +15,7 @@
 import { View, div, svg, image, PathBuilder } from "gpui-kit";
 import { v_flex, h_flex, ScrollHandle } from "gpui-base";
 import { home, checking, readTextFile, spaces, machines, panes, agents, terminals, focused, setAgentOrder, nextCommand, run, openOverlay, exec, hc, theme, shared, setShared, watchFolder, window, layout } from "herdr";
-import { arrangeItems, base, folderLabel, groupByDirectory, keepOrder, moveTo, orderDirectories, placeKey, projectRoot, reportedRoots } from "./directories.js";
+import { arrangeItems, base, folderLabel, groupByDirectory, keepOrder, moveTo, orderDirectories, orderMachines, placeKey, projectRoot, reportedRoots } from "./directories.js";
 import { modelInfo, modelLabel, nextModel } from "./models.js";
 import { lookedAt, pickSidebarTarget, withUnread } from "./navigation.js";
 
@@ -441,6 +441,13 @@ export default class Spaces extends View {
       if (!this.reconnecting || typeof this.reconnecting !== "object" || Array.isArray(this.reconnecting)) this.reconnecting = {};
       for (const state of Object.values(this.reconnecting)) state.busy = false;
     } catch { this.reconnecting = {}; }
+    // Machine order set by dragging, null being this computer. Kept for machines that are gone.
+    try {
+      const saved = JSON.parse(localStorage.getItem("machines.order") ?? "[]");
+      this.machineOrder = Array.isArray(saved) ? saved.filter((m) => m === null || typeof m === "string") : [];
+    } catch { this.machineOrder = []; }
+    this.machinePressed = undefined; // the machine whose header is being dragged; null is this computer
+    this.machineOver = undefined; // the machine it would land on
     try { this.folded = new Set(JSON.parse(localStorage.getItem("machines.folded") ?? "[]")); } catch { this.folded = new Set(); }
     if (checking()) return;
     cx.spawn(async (cx) => {
@@ -954,9 +961,50 @@ export default class Spaces extends View {
     setShared("daily-driver.agent-directories", roots);
   }
 
-  // The other machines with a header in the list, in the order drawn (after this computer).
+  // The other machines with a header in the list.
   remoteMachines(rows) {
-    return [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])].sort();
+    return [...new Set([...rows.map(r => r.w.machine).filter(Boolean), ...this.machines.map(m => m.name), ...Object.keys(this.reconnecting)])];
+  }
+
+  // Every machine with a header, in the order drawn; empty when there's only this computer.
+  machineNames(rows) {
+    const remote = this.remoteMachines(rows);
+    return remote.length ? orderMachines(this.machineOrder, remote) : [];
+  }
+
+  // Directories in the order drawn: by machine once there are headers.
+  byMachine(rows) {
+    const names = this.machineNames(rows);
+    return names.length ? names.flatMap((m) => rows.filter((r) => (r.w.machine ?? null) === m)) : rows;
+  }
+
+  // Makes everything drawn for machine `m` a place to drop a dragged machine header.
+  machineTarget(els, m, names, t) {
+    const from = names.indexOf(this.machinePressed), me = names.indexOf(m);
+    const target = this.machinePressed !== undefined && from >= 0 && from !== me && this.machineOver === m;
+    const line = () => div().absolute().left(0).right(0).h(2).bg(t.accent);
+    return els.map((el, i) => el
+      .relative()
+      .when(this.machinePressed === m && this.machineOver !== undefined && this.machineOver !== m, (el) => el.opacity(0.5))
+      .when(target && from > me && i === 0, (el) => el.child(line().top(0)))
+      .when(target && from < me && i === els.length - 1, (el) => el.child(line().bottom(0)))
+      .on_mouse_move((_e, cx) => {
+        if (this.machinePressed === undefined || this.machineOver === m) return;
+        this.machineOver = m;
+        cx.notify();
+      })
+      .on_mouse_up("left", (_e, cx) => {
+        const from = this.machinePressed;
+        const over = this.machineOver;
+        this.machinePressed = this.machineOver = undefined;
+        if (from === undefined) return;
+        if (over === m && from !== m) {
+          // Machines that are away keep their place in the saved order.
+          this.machineOrder = moveTo(keepOrder(this.machineOrder, names), from, m);
+          localStorage.setItem("machines.order", JSON.stringify(this.machineOrder));
+        }
+        cx.notify();
+      }));
   }
 
   handleCommand(cmd) {
@@ -969,11 +1017,7 @@ export default class Spaces extends View {
 
   navigate(direction, attentionOnly) {
     const dirRows = this.ordered();
-    const remote = this.remoteMachines(dirRows);
-    const visualDirs = remote.length
-      ? [null, ...remote].flatMap((m) => dirRows.filter((r) => (r.w.machine ?? null) === m))
-      : dirRows;
-    const rows = visualDirs.map((r) => ({ dirId: r.w.id, machine: r.w.machine ?? null, items: this.arranged(r.w) }));
+    const rows = this.byMachine(dirRows).map((r) => ({ dirId: r.w.id, machine: r.w.machine ?? null, items: this.arranged(r.w) }));
     const target = pickSidebarTarget({
       rows,
       focus: this.focusNow,
@@ -1000,7 +1044,7 @@ export default class Spaces extends View {
   grouped(t, collapsed) {
     const dirRows = this.ordered();
     // agent.next / agent.prev / agent.select follow the sidebar's order.
-    const order = dirRows.flatMap((r) => this.arranged(r.w).filter((a) => !a.shell).map((a) => a.address));
+    const order = this.byMachine(dirRows).flatMap((r) => this.arranged(r.w).filter((a) => !a.shell).map((a) => a.address));
     setAgentOrder(order);
     // One entry per directory; what sits under it travels with it (see dirBlock).
     const rows = collapsed ? dirRows : dirRows.map((r) => {
@@ -1014,19 +1058,18 @@ export default class Spaces extends View {
     // children, and machine headers, login notes and loading rows count too.
     this.activeAt = -1;
     let before = 0;
-    const remote = this.remoteMachines(rows);
+    const machineNames = this.machineNames(rows);
     const loading = m => {
       const layout = machines().find(k => k.name === m)?.layout;
       return layout === "loading" || (!layout && this.machines.some(k => k.name === m && k.state === "connected"))
         || this.heldOn.has(m);
     };
     const loadingRow = m => h_flex().id(`machine-loading-${m ?? "local"}`).h(28).flex_none().px(collapsed ? 0 : 8).items_center().when(collapsed, el => el.justify_center()).text_size(12 * FS).text_color(t.dim).child(collapsed ? "…" : "Loading…");
-    if (!remote.length) {
+    if (!machineNames.length) {
       if (loading(null) && !rows.length) return [loadingRow(null)];
       this.activeAt = rows.findIndex(r => r.w.active && !r.ag && !r.sub && !r.sh);
       return rows.map(draw);
     }
-    const machineNames = [null, ...remote];
     return machineNames.flatMap((m) => {
       const mine = rows.filter((r) => (r.w.machine ?? null) === m);
       const repair = this.reconnecting[m];
@@ -1040,6 +1083,7 @@ export default class Spaces extends View {
       const head = h_flex().id(`machine-${m ?? "local"}`).h(26).flex_none().px(collapsed ? 0 : 8).gap(7).items_center().text_size(11 * FS).text_color(t.dim)
         .when(collapsed, el => el.mt(4).w(RAIL_CELL).justify_center().rounded(6).tooltip(login ? `${m} needs a login: run ${login}. Click for Copy.` : m ? `${m} · ${connected ? "connected" : (machine?.state ?? "asleep").replace(/_/g, " ")}` : "This computer"))
         .cursor_pointer().hover(s => s.bg(t.hover))
+        .on_mouse_down("left", () => { this.machinePressed = m; this.machineOver = m; })
         .on_click((_e, cx) => {
           if (collapsed && login) { run("app.settings", { section: "machines" }); return; }
           folded ? this.folded.delete(m) : this.folded.add(m);
@@ -1071,7 +1115,7 @@ export default class Spaces extends View {
           .child(h_flex().size(18).rounded(5).border_1().border_color(t.dim).items_center().justify_center()
             .child(svg("mods/workspace-chrome/plus.svg").size(10))))
         .when(!collapsed, el => el.child(svg("mods/workspace-chrome/plus.svg").size(12)).child("Open directory there"));
-      if (!collapsed && rebuilt) { before += 1; return [head]; }
+      if (!collapsed && rebuilt) { before += 1; return this.machineTarget([head], m, machineNames, t); }
       const cell = collapsed ? railCell : (el) => el;
       const guidance = !collapsed && login ? [v_flex().px(8).pb(6).gap(3).flex_none()
         .child(div().text_size(11 * FS).text_color(t.blocked).child("needs a login: run"))
@@ -1085,7 +1129,7 @@ export default class Spaces extends View {
       const first = folded ? -1 : mine.findIndex(r => r.w.active && !r.ag && !r.sub && !r.sh);
       if (first >= 0) this.activeAt = before + 1 + guidance.length + first;
       before += items.length;
-      return items;
+      return this.machineTarget(items, m, machineNames, t);
     });
   }
 
@@ -1605,6 +1649,15 @@ export default class Spaces extends View {
       if (this.activeAt >= 0) this.scroll.scroll_to_item(this.activeAt);
     }
     return v_flex().size_full().min_h(0).bg(t.chrome).text_size(13 * FS)
+      // Let go anywhere but on a row (over a terminal, outside the window): the drag is over.
+      // A drop is handled before the next move, so it isn't lost.
+      .on_window_mouse_move((e, cx) => {
+        if (e.pressed_button === "left") return;
+        if (this.pressed === null && this.agPressed === null && this.machinePressed === undefined) return;
+        this.pressed = this.over = this.agPressed = this.agOver = null;
+        this.machinePressed = this.machineOver = undefined;
+        cx.notify();
+      })
       .child(h_flex().h(31).pl(16).pr(10).items_center().justify_between().text_size(11.5 * FS).text_color(t.dim)
         .when(collapsed, el => el.pl(0).pr(0).justify_center())
         .when(!collapsed, el => el.child("Directories"))
@@ -1613,7 +1666,7 @@ export default class Spaces extends View {
       .child(v_flex().flex_1().min_h(0).px(collapsed ? 0 : 8).pb(14).overflow_y_scrollbar().mode("always").track_scroll(this.scroll)
         // A block above (another mod's) growing, or the window resizing, shrinks this list and can push the active directory out.
         .on_size_change((_size, cx) => { if (this.activeAt >= 0) { this.scroll.scroll_to_item(this.activeAt); cx.notify(); } })
-        .on_mouse_up("left", (_e, cx) => { this.pressed = null; this.agPressed = null; this.agOver = null; cx.notify(); })
+        .on_mouse_up("left", (_e, cx) => { this.pressed = null; this.agPressed = null; this.agOver = null; this.machinePressed = this.machineOver = undefined; cx.notify(); })
         .children(list));
   }
 }

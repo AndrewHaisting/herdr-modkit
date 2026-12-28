@@ -17,6 +17,7 @@ A custom herdr layout that removes tabs and makes the sidebar the main navigatio
 ### Directories, not Spaces
 The idea of "Spaces" in herdr always confused me. Instead, the custom sidebar groups terminals and agents by the repo or directory they are running in.
 For local Claude Code and Codex sessions, the sidebar uses recent file edits and shell commands to identify a linked Git worktree. Hover over an agent to see the path and how the sidebar picked it. This works best when you start the agent inside the repository. Complex shell scripts can hide the working directory.
+Drag an agent, a directory or a whole computer’s header to reorder the sidebar.
 ### No Tabs
 Opinionated navigation: the sidebar holds all the open agents, so we don't need tabs.
 ### Right-click menu

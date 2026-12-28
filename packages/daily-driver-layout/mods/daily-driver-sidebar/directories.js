@@ -93,6 +93,13 @@ export function moveTo(order, from, to) {
   return out;
 }
 
+// This computer (null) and the other machines by the saved order. Any not in it follow: this
+// computer first, then by name.
+export const orderMachines = (saved, others) => {
+  const names = [null, ...[...others].sort()];
+  return keepOrder(saved.filter((m) => names.includes(m)), names);
+};
+
 // Items by the saved address order, new ones after in the order given; pinned ones first.
 export function arrangeItems(items, saved) {
   const rank = new Map((Array.isArray(saved) ? saved : []).map((address, i) => [address, i]));
