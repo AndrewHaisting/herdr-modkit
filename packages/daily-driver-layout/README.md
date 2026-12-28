@@ -19,6 +19,12 @@ The idea of "Spaces" in herdr always confused me. Instead, the custom sidebar gr
 For local Claude Code and Codex sessions, the sidebar uses recent file edits and shell commands to identify a linked Git worktree. Hover over an agent to see the path and how the sidebar picked it. This works best when you start the agent inside the repository. Complex shell scripts can hide the working directory.
 ### No Tabs
 Opinionated navigation: the sidebar holds all the open agents, so we don't need tabs.
+### Right-click menu
+Right-click an agent or terminal in the sidebar to
+- **Pin** or **Unpin** it. Pinned rows stay at the top of their directory. Closing one asks first, whether from this menu, **Cmd+W**, **Cmd+Shift+W**, the × in the pane header or **Close pane** in a terminal's own right-click menu.
+- **Mark unread** or **Mark read**. An unread row gets the same dot as an agent that just finished, and Option+Shift+Up/Down stops at it. Focusing the row again clears it. Agents that are working, need you or just finished already show a status, so they don't offer Mark unread.
+- **Rename** it.
+- **Close** it, which ends its terminal.
 ### Agent Usage GUI
 View your usage quotas and overall usage.
 ## Setup
@@ -71,8 +77,10 @@ These shortcuts only work while Daily Driver Layout is active. Your other layout
 | **Cmd+N** | Pick a folder for a new Herdr space. |
 | **Cmd+T** | Open a shell in the focused terminal’s main checkout root or current folder. |
 | **Cmd+Shift+U** | Open the Agent Usage dashboard. |
+| **Cmd+W** | Close the current tab. Asks first if anything in it is pinned. |
+| **Cmd+Shift+W** | Close the focused pane. Asks first if it is pinned. |
 | **Option+Up** / **Option+Down** | Focus the previous or next visible agent or terminal in the sidebar. |
-| **Option+Shift+Up** / **Option+Shift+Down** | Jump to the previous or next agent needing attention (blocked or done), unfolding its directory if needed. |
+| **Option+Shift+Up** / **Option+Shift+Down** | Jump to the previous or next row needing attention (blocked, done or marked unread), unfolding its directory if needed. |
 
 To leave your current bindings untouched, including any shortcuts already installed, run
 

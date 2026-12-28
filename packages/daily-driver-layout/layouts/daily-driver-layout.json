@@ -119,6 +119,7 @@
     }
   ],
   "title": "Daily Driver Layout",
+  "terminal_menu": "daily-driver-row-menu",
   "background": "canvas",
   "terminal_padding": [
     14,

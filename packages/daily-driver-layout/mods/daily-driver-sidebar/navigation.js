@@ -1,8 +1,16 @@
 // Slack-style sidebar navigation: stepping through visible rows (Option+Up/Down)
-// and jumping to agents that need attention (Option+Shift+Up/Down).
+// and jumping to rows that need attention (Option+Shift+Up/Down).
 
 export function needsAttention(item) {
-  return Boolean(item) && !item.shell && (item.status === "blocked" || item.status === "done");
+  return Boolean(item) && (item.status === "blocked" || item.status === "done");
+}
+
+// An idle agent or a terminal marked unread looks like one that just finished, so its row, its
+// folded directory and the attention shortcuts all treat it that way. Louder states stay.
+export function withUnread(item, unread) {
+  item.unread = unread.has(item.address);
+  if (item.unread && (!item.status || item.status === "idle")) item.status = "done";
+  return item;
 }
 
 export function isFocusedItem(item, focus) {
@@ -10,6 +18,13 @@ export function isFocusedItem(item, focus) {
   if (focus.pane) return item.pane === focus.pane;
   if (item.shell) return focus.terminal === item.address;
   return focus.agent ? focus.agent === item.address : focus.tab === item.tab;
+}
+
+// The item whose terminal is really in front of the person, or null: what a pane shows for now
+// (terminal.show) counts, sharing a tab with the focus doesn't.
+export function lookedAt(items, focus) {
+  const address = focus?.shown ?? focus?.terminal ?? focus?.agent;
+  return (address && items.find((i) => i.address === address)) || null;
 }
 
 // Picks the next/previous sidebar item to focus, wrapping at the ends; null when there is

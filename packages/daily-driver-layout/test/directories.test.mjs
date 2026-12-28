@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { folderLabel, groupByDirectory, keepOrder, moveTo, orderDirectories, placeKey, projectRoot, reportedRoots } from "../mods/daily-driver-sidebar/directories.js";
+import { arrangeItems, folderLabel, groupByDirectory, keepOrder, moveTo, orderDirectories, placeKey, projectRoot, reportedRoots } from "../mods/daily-driver-sidebar/directories.js";
 
 const repo = (top, extra = {}) => ({ top, repo: `${top}/.git`, root: top, branch: "main", ...extra });
 const git = {
@@ -117,4 +117,11 @@ test("Cmd+T follows the reported root while the previous row is still visible", 
   const { dirs } = group({ spaces, items: [agent], before: placed });
   assert.equal(dirs[0].dir, "/w/app");
   assert.deepEqual(reportedRoots(dirs), { a: { cwd: "/w/app", dir: "/w/new" } });
+});
+
+test("pinned items come first, each group in dragged order with new ones last", () => {
+  const items = [{ address: "a" }, { address: "b", pinned: true }, { address: "c" }, { address: "d", pinned: true }, { address: "e" }];
+  const order = (saved) => arrangeItems(items, saved).map((i) => i.address);
+  assert.deepEqual(order(undefined), ["b", "d", "a", "c", "e"]);
+  assert.deepEqual(order(["c", "d", "a", "b"]), ["d", "b", "c", "a", "e"]);
 });
