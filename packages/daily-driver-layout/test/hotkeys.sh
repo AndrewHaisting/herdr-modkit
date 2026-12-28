@@ -15,10 +15,8 @@ cp "$tmp/original" "$keys"
 
 if ./herdr-modkit install daily-driver-hotkeys 2>/dev/null; then exit 1; fi
 [ ! -e "$HERDR_APP_HOME/mods" ]
-for package in agent-usage-gui quota-lab; do
-  ./herdr-modkit install "$package" >/dev/null
-  cmp "$keys" "$tmp/original"
-done
+./herdr-modkit install agent-usage-gui >/dev/null
+cmp "$keys" "$tmp/original"
 ./herdr-modkit install --no-hotkeys daily-driver-layout >/dev/null
 cmp "$keys" "$tmp/original"
 [ ! -e "$state/daily-driver-layout.keys.json" ]

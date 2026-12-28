@@ -1,7 +1,7 @@
 ## MODIFIED Requirements
 
 ### Requirement: Daily Driver shortcuts
-The layout SHALL provide Cmd+N, Cmd+T and Cmd+Shift+U in the `layout:daily-driver-layout` section of its own `keys.json`, so they apply only while that layout is active. Installing the layout with hotkeys SHALL NOT add global shortcuts. Installing Agent Usage or Quota Lab alone SHALL leave global shortcuts unchanged.
+The layout SHALL provide Cmd+N, Cmd+T and Cmd+Shift+U in the `layout:daily-driver-layout` section of its own `keys.json`, so they apply only while that layout is active. Installing the layout with hotkeys SHALL NOT add global shortcuts. Installing Agent Usage alone SHALL leave global shortcuts unchanged.
 
 #### Scenario: Other layouts keep their bindings
 - **WHEN** the user installs the layout with hotkeys

@@ -1,6 +1,5 @@
 // node.js: runs Node from a mod, even when only an interactive shell knows where it is.
 // Herdr has the login shell's PATH; nvm, fnm and manual installs often add Node in ~/.zshrc instead.
-// agent-usage-gui and quota-lab each carry a copy of this file; keep the two identical.
 
 export const NODE_MISSING = "Node.js not found. Install Node 18+ or add it to your login shell's PATH, then restart Herdr.";
 const PROBE_TIMEOUT_MS = 2_000;
