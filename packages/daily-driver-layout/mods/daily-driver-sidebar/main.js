@@ -291,19 +291,17 @@ function worktreeTip(git, cwd, evidence, useOverride, kind) {
 }
 
 // Keep raw thread IDs for session lookup, never as the provisional label.
-// This only filters native titles. Explicit tab and pane names still win.
+// This only filters native titles. Explicit pane names still win.
 function codexPlaceholder(title) {
   return /^[^\p{L}\p{N}]*(?:codex\s*(?:[|:·–—-]\s*)?)?[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}(?:\s*\|.*)?$/iu.test(title);
 }
 
-// What an agent row says: a named tab or pane, else the agent's own title, else its program.
-function agentLabel(a, tab, many) {
+function agentLabel(a) {
   if (a.pane_name) return a.pane_name;
   const prog = a.program?.name;
   const live = clean(a.title);
   const path = /^[~/]|^[A-Za-z]:\\/.test((a.title ?? "").replace(/^[^\p{L}\p{N}~/]+/u, ""));
   const telling = live && live !== a.address && live !== prog && !path && !live.includes("@") && live.toLowerCase() !== a.program?.key;
-  if (tab?.named && !many && tab.name !== prog) return tab.name;
   if (ctxKind(a) === "codex" && codexPlaceholder(live)) return "Codex";
   if (telling) return live;
   return prog || a.title || a.address;
@@ -1153,9 +1151,6 @@ export default class Spaces extends View {
     const nested = rootOf;
     const cwds = new Map(this.allTerms.map((k) => [k.address, k.cwd]));
     const folderOf = new Map(spaces().map((s) => [s.id, s.folder]));
-    const tabs = new Map(spaces().flatMap((s) => s.tabs ?? []).map((tab) => [tab.id, tab]));
-    const perTab = new Map();
-    for (const a of list) perTab.set(a.tab, (perTab.get(a.tab) ?? 0) + 1);
     const machineOf = new Map(spaces().map((s) => [s.id, s.machine ?? null]));
     const spaceOfTab = new Map(spaces().flatMap((s) => (s.tabs ?? []).map((tab) => [tab.id, s.id])));
     const agentOfPane = new Map(list.map((a) => [a.pane, a]));
@@ -1179,7 +1174,7 @@ export default class Spaces extends View {
         const useOverride = ovKey && this.git[ovKey] !== null;
         a.gitKey = useOverride ? ovKey : keyOf(a.space, p.cwd);
         a.worktreeTip = worktreeTip(a.gitKey ? this.git[a.gitKey] : null, p.cwd, evidence, useOverride, ctxKind(a));
-        a.label = agentLabel(a, tabs.get(a.tab), perTab.get(a.tab) > 1);
+        a.label = agentLabel(a);
         a.cwd = p.cwd;
         a.reported = Boolean(useOverride);
         a.place = a.gitKey ?? placeOf(a.space, p.cwd);
@@ -1196,7 +1191,7 @@ export default class Spaces extends View {
     // Agents panes() didn't place.
     for (const a of list) {
       if (placed.has(a.address) || nested.has(a.address)) continue;
-      a.label = agentLabel(a, tabs.get(a.tab), perTab.get(a.tab) > 1);
+      a.label = agentLabel(a);
       a.place = placeOf(a.space, cwds.get(a.address));
       items.push(a);
     }

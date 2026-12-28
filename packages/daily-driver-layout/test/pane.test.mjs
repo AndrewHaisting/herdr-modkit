@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { label, paneTitle } from "../mods/daily-driver-pane/title.js";
+import { paneTitle } from "../mods/daily-driver-pane/title.js";
 
 const read = file => readFileSync(new URL("../" + file, import.meta.url), "utf8");
 
@@ -15,15 +15,33 @@ test("work starts with an active terminal and a persistent pane header", () => {
   assert.equal(pane.header.reveal, "always");
 });
 
-test("live titles follow agents and preserve explicit tab names", () => {
-  const lead = { program: { agent: true, key: "codex", name: "Codex" }, title: "✓ API tests" };
-  assert.equal(label({}, lead), "API tests");
-  lead.title = "Review changes";
-  assert.equal(label({}, lead), "Review changes");
-  lead.title = "12345678-abcd-1234-abcd-123456789012";
-  assert.equal(label({}, lead), "Codex");
-  assert.equal(label({ named: true, name: "Manual" }, lead), "Manual");
-  assert.equal(label({}, { program: { name: "Shell" } }), "Shell");
+const sidebar = read("mods/daily-driver-sidebar/main.js");
+const rule = name => sidebar.split("function " + name + "(")[1].split("\n}")[0];
+const agentLabel = new Function([
+  sidebar.match(/^const clean = .*$/m)[0],
+  ...["ctxKind", "codexPlaceholder", "agentLabel"].map(name => "function " + name + "(" + rule(name) + "\n}"),
+  "return agentLabel;",
+].join("\n"))();
+
+test("each agent follows its own title, even in a named tab", () => {
+  const tab = { named: true, name: "Old task" };
+  const program = { agent: true, key: "codex", name: "Codex" };
+  const first = { program, tab: "tab1", title: "✓ API tests" };
+  const split = { ...first, title: "Review changes" };
+  function check(agent, expected) {
+    assert.equal(agentLabel(agent, tab, false), expected);
+    assert.equal(paneTitle({ ...agent, name: agent.pane_name }), expected);
+  }
+  check(first, "API tests");
+  check(split, "Review changes");
+  first.pane_name = "Manual";
+  first.title = "Fix login";
+  check(first, "Manual");
+  first.pane_name = null;
+  check(first, "Fix login");
+  for (const title of ["", "/tmp/project", "12345678-abcd-1234-abcd-123456789012"]) {
+    check({ ...first, title }, "Codex");
+  }
 });
 
 test("pane and sidebar use identical provider and icon rules", () => {
@@ -34,11 +52,10 @@ test("pane and sidebar use identical provider and icon rules", () => {
   }
 });
 
-test("pane names and mod titles supplement shared tab titles", () => {
+test("other pane headers use their own name, program or mod title", () => {
   const mod = { mod: "usage", title: "Agent Usage" };
-  assert.equal(paneTitle({}, mod, mod), "Agent Usage");
-  const tab = { named: true, name: "API" };
-  assert.equal(paneTitle(tab, {}, { name: "Logs" }), "API · Logs");
-  assert.equal(paneTitle(tab, {}, mod), "API · Agent Usage");
-  assert.equal(paneTitle(tab, {}, { name: "API" }), "API");
+  assert.equal(paneTitle(mod), "Agent Usage");
+  assert.equal(paneTitle({ ...mod, name: "Stats" }), "Stats");
+  assert.equal(paneTitle({ program: { name: "Shell" } }), "Shell");
+  assert.equal(paneTitle({ name: "Logs" }), "Logs");
 });

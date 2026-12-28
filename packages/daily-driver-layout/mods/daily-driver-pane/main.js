@@ -1,4 +1,3 @@
-// Split panes share the tab title but keep their own sidebar icons.
 import { paneTitle } from "./title.js";
 import { closeRequest, closingPane } from "./closing.js";
 import { View, div, svg, image } from "gpui-kit";
@@ -97,10 +96,8 @@ export default class Pane extends View {
     const t = theme();
     const p = this.me();
     if (!p) return div();
-    const tab = spaces().flatMap(s => s.tabs ?? []).find(c => c.id === p.tab);
     const siblings = panes().filter(other => other.tab === p.tab);
-    const lead = siblings.find(other => other.program?.agent) ?? siblings[0] ?? p;
-    const name = paneTitle(tab ?? {}, lead, p);
+    const name = paneTitle(p);
     const root = layout(), w = window();
     const sidebar = root?.children?.find(node => node.id === "sidebar");
     const width = sidebar?.hidden ? 0 : sidebar?.size?.px ?? 0;

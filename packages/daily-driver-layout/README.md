@@ -20,6 +20,7 @@ For local Claude Code and Codex sessions, the sidebar uses recent file edits and
 Drag an agent, a directory or a whole computer’s header to reorder the sidebar.
 ### No Tabs
 Opinionated navigation: the sidebar holds all the open agents, so we don't need tabs.
+Each agent’s sidebar row and pane header follow its live terminal title. Rename a pane to override its title, or clear the pane name to follow the agent again. Tab names are ignored.
 ### Right-click menu
 Right-click an agent or terminal in the sidebar to
 - **Pin** or **Unpin** it. Pinned rows stay at the top of their directory. Closing one asks first, whether from this menu, **Cmd+W**, **Cmd+Shift+W**, the × in the pane header or **Close pane** in a terminal's own right-click menu.
