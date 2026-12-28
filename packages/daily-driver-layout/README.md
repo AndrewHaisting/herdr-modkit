@@ -1,6 +1,6 @@
 # Daily Driver Layout
 
-A custom herdr layout that removes tabs and makes the sidebar the main navigation pane.
+A custom Herdr layout for switching between panes from the sidebar.
 
 > [!IMPORTANT]
 > This README is intended to be read by humans.
@@ -18,12 +18,13 @@ A custom herdr layout that removes tabs and makes the sidebar the main navigatio
 The idea of "Spaces" in herdr always confused me. Instead, the custom sidebar groups terminals and agents by the repo or directory they are running in.
 For local Claude Code and Codex sessions, the sidebar uses recent file edits and shell commands to identify a linked Git worktree. Hover over an agent to see the path and how the sidebar picked it. This works best when you start the agent inside the repository. Complex shell scripts can hide the working directory.
 Drag an agent, a directory or a whole computer’s header to reorder the sidebar.
-### No Tabs
-Opinionated navigation: the sidebar holds all the open agents, so we don't need tabs.
-Each agent’s sidebar row and pane header follow its live terminal title. Rename a pane to override its title, or clear the pane name to follow the agent again. Tab names are ignored.
+### Panes, not Tabs
+Select an agent or terminal in the sidebar to focus its pane. Split a pane to work side by side. **Cmd+W** closes only the focused pane and leaves the other splits open.
+
+Each agent’s sidebar row and pane header follow its live terminal title. Rename a pane to override its title, or clear the pane name to follow the agent again.
 ### Right-click menu
 Right-click an agent or terminal in the sidebar to
-- **Pin** or **Unpin** it. Pinned rows stay at the top of their directory. Closing one asks first, whether from this menu, **Cmd+W**, **Cmd+Shift+W**, the × in the pane header or **Close pane** in a terminal's own right-click menu.
+- **Pin** or **Unpin** it. Pinned rows stay at the top of their directory. Daily Driver asks before closing a pinned terminal or a terminal whose pinned helpers would also exit.
 - **Mark unread** or **Mark read**. An unread row gets the same dot as an agent that just finished, and Option+Shift+Up/Down stops at it. Focusing the row again clears it. Agents that are working, need you or just finished already show a status, so they don't offer Mark unread.
 - **Rename** it.
 - **Close** it, which ends its terminal.
@@ -70,15 +71,14 @@ When `$HC_TERMINAL_ID` is set, follow these preferences.
 
 ## Supported hotkeys
 
-These shortcuts only work while Daily Driver Layout is active. Your other layouts keep their own bindings. If an older version applied them to every layout, reinstall to limit them to this one. Reinstalling reapplies the shortcuts and **overwrites later edits without saving them**. Use `--no-hotkeys` to keep your edits.
+These shortcuts only work while Daily Driver Layout is active. Your other layouts keep their own bindings. Linked installs get the new **Cmd+W** behavior on `git pull`. If an older version applied shortcuts globally, reinstall to limit them to this layout. Reinstalling reapplies the shortcuts and **overwrites later edits without saving them**. Use `--no-hotkeys` to keep your edits.
 
 | Shortcut | Action |
 | --- | --- |
 | **Cmd+N** | Pick a folder for a new Herdr space. |
 | **Cmd+T** | Open a shell in the focused terminal’s main checkout root or current folder. |
 | **Cmd+Shift+U** | Open the Agent Usage dashboard. |
-| **Cmd+W** | Close the current tab. Asks first if anything in it is pinned. |
-| **Cmd+Shift+W** | Close the focused pane. Asks first if it is pinned. |
+| **Cmd+W** / **Cmd+Shift+W** | Close the focused pane. Asks first if a pinned terminal would exit. |
 | **Option+Up** / **Option+Down** | Focus the previous or next visible agent or terminal in the sidebar. |
 | **Option+Shift+Up** / **Option+Shift+Down** | Jump to the previous or next row needing attention (blocked, done or marked unread), unfolding its directory if needed. |
 

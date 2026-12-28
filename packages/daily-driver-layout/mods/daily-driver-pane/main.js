@@ -1,10 +1,10 @@
 import { paneTitle } from "./title.js";
-import { closeRequest, closingPane } from "./closing.js";
+import { closeRequest, shouldClosePane } from "./closing.js";
 import { View, div, svg, image } from "gpui-kit";
 import { h_flex } from "gpui-base";
-import { window, settings, spaces, panes, props, run, theme, home, layout, terminals, focused, nextCommand, openOverlay, checking } from "herdr";
+import { window, settings, panes, props, run, theme, home, layout, terminals, focused, nextCommand, openOverlay, checking } from "herdr";
 
-// Match the first visible tab frame, including the active child of a stack.
+// Match the first visible pane frame, including the active child of a stack.
 function paneFrame(node) {
   if (!node || node.hidden) return null;
   if (node.content?.tab && node.content.pane) return node.content.pane;
@@ -58,17 +58,15 @@ export default class Pane extends View {
     // Cmd+W and Cmd+Shift+W (keys.json). Here and not in the sidebar, which can be hidden.
     cx.spawn(async () => {
       for (;;) {
-        const scope = { "close-tab": "tab", "close-pane": "pane" }[await nextCommand()];
+        const command = await nextCommand();
         const pane = props()?.pane;
-        const activeTab = spaces().find((s) => s.active)?.tabs?.find((c) => c.active)?.id;
-        if (scope && pane && closingPane({ scope, panes: panes(), focus: focused(), activeTab }) === pane) this.close(scope, pane);
+        if (shouldClosePane(command, pane, focused())) this.close(pane);
       }
     });
   }
 
-  // Closes a pane or its whole tab, asking first when something in it is pinned.
-  close(scope, pane) {
-    const request = closeRequest({ scope, pane, panes: panes(), terminals: terminals(), spaces: spaces() });
+  close(pane) {
+    const request = closeRequest({ pane, panes: panes(), terminals: terminals() });
     if (request?.confirm) openOverlay({ mod: "confirm", kind: "dialog", width: 400, height: 170, props: request.confirm });
     else if (request) run(request.command.name, request.command.args);
   }
@@ -86,7 +84,7 @@ export default class Pane extends View {
       .hover((s) => s.bg(t.hover).text_color(t.foreground))
       .on_click((_e, cx) => {
         cx.stop_propagation();
-        if (command === "pane.close") this.close("pane", args.pane);
+        if (command === "pane.close") this.close(args.pane);
         else run(command, args);
       })
       .child(svg(icon.startsWith("mods/") ? icon : `mods/pane/${icon}.svg`).size(14));

@@ -28,7 +28,7 @@ test("inside a terminal, offers Herdr's own pane items with a guarded close", ()
   assert.deepEqual(list.map((i) => i.label), ["Rename", "Split right", "Split down", "Zoom", "Send right-clicks to pane", "Send back to lead", "Close pane"]);
   assert.equal(list.at(-1).close, true);
   assert.ok(!list.some((i) => i.command === "pane.close"));
-  // Shown outside a tab: nothing to split or close.
+  // Standalone terminal: nothing to split or close.
   assert.deepEqual(terminalMenuItems({ pane: "block", terminal: "t0" }, { panes, terminals }).map((i) => i.label), ["Send right-clicks to pane"]);
 });
 
@@ -36,12 +36,12 @@ test("hints show the layout's binding, else the global one", () => {
   const bindings = [
     { section: "global", action: "pane.split:right", keys: "cmd-d" },
     { section: "global", action: "pane.zoom", keys: "cmd-shift-enter" },
-    { section: "layout:mine", action: "daily-driver-pane.close-pane", keys: "cmd-shift-w" },
+    { section: "layout:mine", action: "daily-driver-pane.close-pane", keys: "cmd-w" },
   ];
   const hint = (item, layout = "mine") => shortcut(item, bindings, layout, true);
   assert.equal(hint({ command: "pane.split", args: { direction: "right" } }), "⌘D");
   assert.equal(hint({ command: "pane.split", args: { direction: "down" } }), "");
   assert.equal(hint({ command: "pane.zoom" }), "⇧⌘Enter");
-  assert.equal(hint({ close: true, key: "daily-driver-pane.close-pane" }), "⇧⌘W");
+  assert.equal(hint({ close: true, key: "daily-driver-pane.close-pane" }), "⌘W");
   assert.equal(hint({ close: true, key: "daily-driver-pane.close-pane" }, "other"), "");
 });
