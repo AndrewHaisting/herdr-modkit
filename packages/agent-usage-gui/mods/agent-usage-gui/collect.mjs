@@ -916,6 +916,7 @@ export function scanCodex(home) {
       s = { agent: "codex", id: sid, rawCwd: cwd, title: null, events: [] };
       bySession.set(sid, s);
     }
+    if (meta.originator === "T3 Code") s.client = "t3";
     if (s.rawCwd === "/" && cwd !== "/") s.rawCwd = cwd;
     for (const ev of st.events) {
       if (earliest.get(ev.fp)?.ev !== ev) continue;
@@ -1088,6 +1089,23 @@ export function scanAntigravity(home) {
 
 // ------------------------------------------------------------------ Aggregation
 
+// T3 can drive several providers. Join only their native IDs, never add a
+// second set of counts from T3's usage samples or turns.
+function t3Sessions(home) {
+  const db = path.join(home, ".t3/userdata/statev2.sqlite");
+  if (!fs.existsSync(db)) return new Set();
+  const query = `SELECT driver, json_extract(payload_json, '$.nativeThreadRef.nativeId') AS id
+    FROM orchestration_v2_projection_provider_threads
+    WHERE json_valid(payload_json) AND id IS NOT NULL`;
+  const result = spawnSync("sqlite3", ["-readonly", "-json", db, query], {
+    encoding: "utf8", timeout: 3000, maxBuffer: 8 * 1024 * 1024,
+  });
+  if (result.status !== 0 || !result.stdout) return new Set();
+  try {
+    return new Set(JSON.parse(result.stdout).map(({ driver, id }) => `${driver}:${id}`));
+  } catch { return new Set(); }
+}
+
 export function collect(opts) {
   const t0 = Date.now();
   const { home, state: stateDir, limits: limitsOnly, force, noAgy, agyCmd, now } = opts;
@@ -1113,6 +1131,7 @@ export function collect(opts) {
   const scans = [claude, codex, agy, scanOpenCode(home)];
   const allSessions = scans.flatMap((scan) => scan.sessions);
 
+  const t3 = t3Sessions(home);
   const wt = herdrWorktreesDir(home);
   const mapProject = createProjectMapper(
     allSessions.map((s) => s.rawCwd),
@@ -1126,6 +1145,7 @@ export function collect(opts) {
 
   for (const s of allSessions) {
     const project = mapProject(s.rawCwd);
+    const client = t3.has(`${s.agent}:${s.id}`) ? "t3" : s.client ?? s.agent;
     let sTok = 0;
     let sCost = 0;
     let sHasCost = false;
@@ -1138,7 +1158,7 @@ export function collect(opts) {
     for (const ev of s.events) {
       const { d, h, hourStart } = localParts(ev.ts);
       const hour = d >= hourlyFrom ? h : null;
-      const key = `${d}\u0001${hour === null ? "" : hourStart}\u0001${s.agent}\u0001${project}\u0001${ev.model}\u0001${ev.sub ? 1 : 0}`;
+      const key = `${d}\u0001${hour === null ? "" : hourStart}\u0001${s.agent}\u0001${client}\u0001${project}\u0001${ev.model}\u0001${ev.sub ? 1 : 0}`;
       let row = rowMap.get(key);
       if (!row) {
         row = {
@@ -1146,6 +1166,7 @@ export function collect(opts) {
           h: hour,
           ...(hour === null ? {} : { t: hourStart }),
           agent: s.agent,
+          client,
           project,
           model: ev.model,
           sub: ev.sub,
@@ -1189,6 +1210,7 @@ export function collect(opts) {
       sessionList.push({
         id: s.id,
         agent: s.agent,
+        client,
         project,
         title: s.title,
         first,

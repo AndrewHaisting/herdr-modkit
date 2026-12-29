@@ -85,7 +85,7 @@ Under a fixed header (title, live `working` badge when > 0, updated time, Refres
 - **THEN** `LIMITS` appears above `USAGE`, and Activity appears last
 
 ### Requirement: Usage breakdown and chart
-The Usage section SHALL show a range menu that defaults to 30 days, a breakdown card and a stacked bar chart, both covering the selected range. The breakdown SHALL switch between model (the default), project and agent, and each row's color SHALL match its segments in the bars. The chart SHALL show total tokens and cost for the range, a token scale and a rolling average line. Usage with no known price SHALL show `—` for its cost.
+The Usage section SHALL show a range menu that defaults to 30 days, a breakdown card and a stacked bar chart, both covering the selected range. The breakdown SHALL switch between model (the default) and client, and each row's color SHALL match its segments in the bars. A project filter SHALL default to all projects and apply to both breakdowns and the chart. The chart SHALL show total tokens and cost for the range, a token scale and a rolling average line. Usage with no known price SHALL show `—` for its cost.
 
 #### Scenario: Expanding a company
 - **WHEN** the breakdown is by model and the user clicks a company
@@ -199,7 +199,7 @@ When mounted in a Herdr layout block, the sidebar usage widget SHALL request a b
 - **THEN** the widget applies its measured height to that block
 
 ### Requirement: Bundled agent icons
-The usage panel SHALL use bundled SVGs for Claude, ChatGPT, and Antigravity matching the custom sidebar. The panel SHALL display `codex` usage as ChatGPT in labels, tooltips and the agent breakdown.
+The usage panel SHALL use bundled SVGs for Claude, ChatGPT, and Antigravity matching the custom sidebar. The panel SHALL display `codex` quota labels and tooltips as ChatGPT. The client breakdown SHALL label native Codex usage as Codex CLI.
 
 #### Scenario: An agent icon is rendered
 - **WHEN** the sidebar widget or dashboard renders an agent icon

@@ -22,7 +22,10 @@ Track quota limits, token usage and active agents in Herdr.
 | Antigravity | `agy usage --json` | Local transcripts and conversation summaries |
 | OpenCode v2 | Unsupported | Local database read with `sqlite3` |
 
-The dashboard charts local token usage over time, broken down by model, project or agent, with estimated costs. For agents with quota data, it also shows how quickly you’re using your quota and when it resets. Herdr supplies the list of working agents.
+The dashboard charts local token usage and estimated costs over time. Choose **Model** or **Client** and use **All projects** to filter either view by project.
+
+**T3 Code** groups usage from local sessions linked to T3. The collector reads the Codex originator and, when available, uses `sqlite3` to match native session IDs in `~/.t3/userdata/statev2.sqlite` read-only. Token counts come from the local activity sources above, so T3 sessions count once. Sessions without a T3 match appear under their native client, such as Codex CLI or Claude Code CLI. Sessions stored only on a remote machine are excluded.
+For agents with quota data, it also shows how quickly you’re using your quota and when it resets. Herdr supplies the list of working agents.
 
 ## Setup
 

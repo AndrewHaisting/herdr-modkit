@@ -5,7 +5,7 @@ import { div, PathBuilder } from "gpui-kit";
 import { h_flex, v_flex, Popover } from "gpui-base";
 import { settings } from "herdr";
 import { fmtClock, fmtMoney, fmtTokens } from "./pace.js";
-import { MONTHS, RANGES } from "./reduce.js";
+import { MONTHS, projectOptions, RANGES } from "./reduce.js";
 import { fade, layer, P } from "./quota-chart.js";
 import { BREAKDOWNS, buildUsage, niceMax, segmentsOf } from "./usage-breakdown.js";
 
@@ -21,6 +21,7 @@ export default class UsageSection {
   constructor() {
     this.range = "month";
     this.breakdown = "model";
+    this.project = null;
     this.expanded = new Set();
     this.menu = null;
     this.hoverSlot = null;
@@ -46,16 +47,26 @@ export default class UsageSection {
   }
 
   view(data, version) {
-    const key = `${version}|${this.range}|${this.breakdown}`;
-    if (this.cache.key !== key) this.cache = { key, view: buildUsage(data, this.range, this.breakdown) };
+    const key = `${version}|${this.range}|${this.breakdown}|${this.project}`;
+    if (this.cache.key !== key) this.cache = { key, view: buildUsage(data, this.range, this.breakdown, this.project) };
     return this.cache.view;
   }
 
   render(t, data, version) {
+    const controls = h_flex().gap(8).child(this.dropdown(t, "range",
+      RANGES.map((r) => ({ id: r.id, label: r.title, short: r.label, hint: r.key })),
+      this.range, (id) => this.setRange(id)));
+    if (data) {
+      const projects = projectOptions(data.projects);
+      if (this.project !== null && !data.projects[this.project]) this.project = null;
+      controls.child(this.dropdown(t, "project", projects, this.project, (id) => {
+        this.project = id;
+        this.resetHover();
+      }));
+    }
     const section = v_flex().gap(10)
       .child(div().text_size(12).font_semibold().text_color(t.muted).child("USAGE"))
-      .child(h_flex().child(this.dropdown(t, "range", RANGES.map((r) => ({ id: r.id, label: r.title, short: r.label, hint: r.key })),
-        this.range, (id) => this.setRange(id))));
+      .child(controls);
     if (!data) return section.child(this.card(t).child(this.note(t, "Reading usage…")));
     const view = this.view(data, version);
     return section.child(h_flex().w_full().gap(12)
@@ -76,19 +87,20 @@ export default class UsageSection {
     const trigger = h_flex().id(`usage-${id}`).gap(6).items_center().px(9).py(4).rounded(6).cursor_pointer()
       .border_1().border_color(t.border).bg(fade(t.foreground, 0.025)).hover((s) => s.bg(t.hover))
       .text_size(12).text_color(t.foreground)
-      .child(selected.short ?? selected.label)
+      .child(div().max_w(240).truncate().child(selected.short ?? selected.label))
       .child(div().text_size(9).text_color(t.muted).child("▼"));
     const list = v_flex().min_w(150).p(4).rounded(8).border_1().border_color(t.border)
       .bg(t.popover ?? t.chrome).text_color(t.foreground).shadow_lg();
+    if (id === "project") list.id("usage-projects").w(260).max_h(280).overflow_y_scroll();
     for (const o of options) {
-      list.child(h_flex().id(`usage-${id}-${o.id}`).gap(12).items_center().px(8).py(5).rounded(5).cursor_pointer()
+      list.child(h_flex().id(`usage-${id}-${o.id}`).flex_none().gap(12).items_center().px(8).py(5).rounded(5).cursor_pointer()
         .text_size(12).bg(o.id === current ? t.selected : fade(t.foreground, 0)).hover((s) => s.bg(t.hover))
         .on_click((_e, cx) => {
           this.menu = null;
           pick(o.id);
           cx.notify();
         })
-        .child(div().flex_1().child(o.label))
+        .child(div().flex_1().min_w(0).truncate().child(o.label))
         .when(Boolean(o.hint), (d) => d.child(div().text_size(10.5).text_color(t.dim).child(o.hint))));
     }
     return Popover.new(`usage-${id}-menu`).anchor("top_left")
