@@ -78,6 +78,37 @@ function writeFile(p, content) {
 }
 
 describe("collect.mjs", () => {
+  it("attributes native sessions to T3 once, keeping CLI usage in the same hour separate", (t) => {
+    const home = mkTempHome();
+    t.after(() => fs.rmSync(home, { recursive: true, force: true }));
+    const now = Date.now();
+    const timestamp = new Date(now).toISOString();
+    for (const [id, originator, input_tokens] of [["a", "T3 Code", 10], ["b", "codex-tui", 20]]) {
+      writeFile(path.join(home, ".codex/sessions", id + ".jsonl"), [
+        { type: "session_meta", payload: { id, originator, model: "gpt-6.3-astra" } },
+        { timestamp, type: "event_msg", payload: { type: "token_count", info: { last_token_usage: { input_tokens } } } },
+      ].map((o) => JSON.stringify(o)).join("\n"));
+    }
+    writeFile(path.join(home, ".claude/projects/app/b.jsonl"), JSON.stringify({
+      timestamp, type: "assistant", message: { id: "msg", model: "claude-opus", usage: { input_tokens: 30 } },
+    }));
+    const scan = () => collect({ home, noAgy: true, now });
+    const totals = (doc) => buildUsage(prepareDoc(doc), "day", "client").groups.map((g) => [g.key, g.T]);
+    assert.deepEqual(totals(scan()), [["t3", 10], ["claude", 30], ["codex", 20]]);
+    const db = path.join(home, ".t3/userdata/statev2.sqlite");
+    fs.mkdirSync(path.dirname(db), { recursive: true });
+    const result = spawnSync("sqlite3", [db, `
+      CREATE TABLE orchestration_v2_projection_provider_threads(driver TEXT, payload_json TEXT);
+      INSERT INTO orchestration_v2_projection_provider_threads VALUES
+        ('codex','{"nativeThreadRef":{"nativeId":"a"}}'),
+        ('claude','{"nativeThreadRef":{"nativeId":"b"}}');`]);
+    assert.equal(result.status, 0, String(result.stderr));
+    const doc = scan();
+    assert.deepEqual(totals(doc), [["t3", 40], ["codex", 20]]);
+    assert.equal(doc.sessionCount, 3);
+    assert.equal(doc.sessions.filter((s) => s.client === "t3").length, 2);
+  });
+
   it("parses agy usage --json for Gemini and 3P groups", () => {
     const now = Date.parse("2026-12-10T20:00:00Z");
     const sample = {
@@ -798,7 +829,7 @@ describe("OpenCode v2 usage", () => {
     assert.equal(doc.limits.opencode, undefined);
     assert.equal(doc.sessions[0].tok, 80);
     assert.deepEqual(["in", "out", "cw", "cr"].map((k) => doc.rows.reduce((sum, r) => sum + r[k], 0)), [20, 15, 5, 40]);
-    const [group] = buildUsage(prepareDoc(doc), "day", "agent").groups;
+    const [group] = buildUsage(prepareDoc(doc), "day", "client").groups;
     assert.equal(group.label, "OpenCode");
     assert.equal(group.T, 80);
   });

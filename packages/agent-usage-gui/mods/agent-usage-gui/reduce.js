@@ -55,8 +55,20 @@ function parentName(p) {
 function isScratchOrHome(p) {
   if (!p || p === "/") return true;
   if (SCRATCH_PREFIXES.some((s) => p.startsWith(s) || p === s.slice(0, -1))) return true;
+  // T3 scratch directories are generated from the prompt, date and thread ID.
+  if (/\/\.t3\/scratch(?:\/|$)/.test(p)) return true;
   // /Users/<name> or /home/<name>
   return p.split("/").filter(Boolean).length <= 2;
+}
+
+export function projectOptions(projects) {
+  const options = Object.values(projects)
+    .filter((p) => p.key !== SCRATCH_KEY)
+    .map((p) => ({ id: p.key, label: p.sub ? `${p.name} (${p.sub})` : p.name }))
+    .sort((a, b) => a.label.localeCompare(b.label));
+  options.unshift({ id: null, label: "All projects" });
+  if (projects[SCRATCH_KEY]) options.push({ id: SCRATCH_KEY, label: projects[SCRATCH_KEY].name });
+  return options;
 }
 
 function cap(s) {
@@ -121,6 +133,7 @@ export function prepareDoc(doc) {
       day: dm,
       t,
       agent,
+      client: r.client === "t3" ? "t3" : agent,
       p,
       model: r.model || "unknown",
       n: r.n || 0,

@@ -1,7 +1,7 @@
 import { describe, it } from "node:test";
 import assert from "node:assert/strict";
 
-import { prepareDoc } from "../mods/agent-usage-gui/reduce.js";
+import { prepareDoc, projectOptions } from "../mods/agent-usage-gui/reduce.js";
 import { buildUsage, companyOf, niceMax, segmentsOf } from "../mods/agent-usage-gui/usage-breakdown.js";
 
 const now = new Date(2026, 11, 28, 15, 30).getTime();
@@ -28,7 +28,7 @@ describe("usage breakdown", () => {
       row("2026-06-01", "codex", "gpt-5.4-mini", 3, { h: null }),
     ]);
     for (const [range, total, slots] of [["day", 120, 24], ["week", 170, 7], ["month", 177, 30], ["all", 180, 31]]) {
-      for (const by of ["model", "project", "agent"]) {
+      for (const by of ["model", "client"]) {
         const view = buildUsage(data, range, by);
         assert.equal(view.starts.length, slots, range);
         assert.equal(view.T, total, `${range} ${by}`);
@@ -53,15 +53,37 @@ describe("usage breakdown", () => {
     assert.deepEqual(buildUsage(data, "month", "model").average.slice(21, 23), [null, 70]);
   });
 
-  it("folds extra projects and models together and keeps colors stable across ranges", () => {
-    const projects = Array.from({ length: 8 }, (_, i) =>
-      row(i < 2 ? "2026-12-28" : "2026-12-10", "claude", `claude-opus-${i + 1}`, 100 - i, { project: `/Users/me/repos/p${i}` }));
-    const data = prep(projects);
-    const month = buildUsage(data, "month", "project").groups;
-    assert.equal(month.length, 6);
-    assert.equal(month.at(-1).label, "3 more");
-    const week = buildUsage(data, "week", "project").groups;
-    for (const g of week) assert.equal(g.color, month.find((m) => m.key === g.key).color);
+  it("folds T3 scratch threads into Other folders after named projects", () => {
+    const data = prep([
+      "/Users/me/.t3/scratch/2026-12-29-first-12345678",
+      "/Users/me/.t3/scratch/2026-12-29-second-87654321/subdir",
+      "/tmp/session",
+      "/Users/me/repos/zebra",
+      "/Users/me/repos/scratch",
+    ].map((project) => row("2026-12-28", "codex", "gpt", 10, { project })));
+    const options = projectOptions(data.projects);
+    assert.deepEqual(options.map((o) => o.label), ["All projects", "scratch", "zebra", "Other folders"]);
+    assert.equal(buildUsage(data, "week", "client", options.at(-1).id).T, 30);
+  });
+
+  it("combines T3 providers and filters totals and averages by project", () => {
+    const data = prep([
+      row("2026-12-28", "codex", "gpt-6.3-astra", 10, { client: "t3" }),
+      row("2026-12-28", "claude", "claude-opus", 20, { client: "t3" }),
+      row("2026-12-28", "codex", "gpt-6.3-astra", 40),
+      row("2026-12-27", "claude", "claude-opus", 90, { project: "/Users/me/repos/other" }),
+    ]);
+    const view = buildUsage(data, "week", "client", "/Users/me/repos/app");
+    assert.deepEqual(view.groups.map((g) => [g.label, g.T]), [["T3 Code", 30], ["Codex CLI", 40]]);
+    assert.equal(view.cost, 3);
+    assert.equal(view.average.at(-1), 70);
+    assert.equal(buildUsage(data, "week", "model", "/Users/me/repos/app").T, 70);
+    assert.equal(buildUsage(data, "week", "client").T, 160);
+  });
+
+  it("folds extra models together", () => {
+    const data = prep(Array.from({ length: 8 }, (_, i) =>
+      row("2026-12-28", "claude", `claude-opus-${i + 1}`, 100 - i)));
     const models = buildUsage(data, "month", "model").groups[0].children;
     assert.equal(models.length, 4);
     assert.equal(models.at(-1).label, "Other models");
@@ -87,7 +109,7 @@ describe("usage breakdown", () => {
     const view = buildUsage(prep([
       row("2026-12-27", "claude", "claude-opus-5-6", 1, { est: true }),
       row("2026-12-28", "claude", "claude-opus-5-6", 1),
-    ]), "week", "agent");
+    ]), "week", "client");
     for (const item of [view, view.groups[0]]) {
       assert.equal(item.est, true);
       assert.deepEqual(item.ests.slice(-2), [true, false]);

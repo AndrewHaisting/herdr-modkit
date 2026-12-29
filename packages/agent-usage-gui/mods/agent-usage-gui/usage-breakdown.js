@@ -2,16 +2,15 @@
 // breakdown rows, and rolling average. Pure: no Herdr or gpui imports.
 
 import { DAY_MS, HOUR_MS } from "./pace.js";
-import { AGENTS, AGENT_META, formatModelName, mondayOf, shiftDay } from "./reduce.js";
+import { AGENT_META, formatModelName, mondayOf, shiftDay } from "./reduce.js";
 
 export const BREAKDOWNS = [
   { id: "model", label: "Model" },
-  { id: "project", label: "Project" },
-  { id: "agent", label: "Agent" },
+  { id: "client", label: "Client" },
 ];
 
 const OTHER = "other";
-const OVERFLOW = "__overflow__"; // the row that folds what does not fit; never a real model or project
+const OVERFLOW = "__overflow__"; // the row that folds what does not fit; never a real model
 const OTHER_COLOR = "#7d828c";
 
 // Listed in stacking order. Neighbouring colors were checked for color vision deficiencies.
@@ -20,9 +19,13 @@ const COMPANIES = [
   { key: "openai", label: "OpenAI", color: "#22a99a", match: /gpt|codex|(^|\/)o\d/i, agent: "codex" },
   { key: "google", label: "Google", color: "#5b8def", match: /gemini|gemma/i, agent: "antigravity" },
 ];
-const PROJECT_COLORS = ["#338ced", "#e76624", "#00a888", "#d28e05", "#e24d8b", "#0aac23", "#9887ef", "#eb6263"];
-
-const MAX_PROJECTS = 5;
+const CLIENTS = {
+  t3: { label: "T3 Code", color: "#9887ef" },
+  claude: { label: "Claude Code CLI", color: AGENT_META.claude.color },
+  codex: { label: "Codex CLI", color: AGENT_META.codex.color },
+  antigravity: AGENT_META.antigravity,
+  opencode: AGENT_META.opencode,
+};
 const SHADES = [1, 0.68, 0.45, 0.28];
 
 export function companyOf(model, agent) {
@@ -123,38 +126,22 @@ function byModel(data, entries, n) {
   return groups.sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
 }
 
-function byProject(data, entries, n) {
-  const allTime = rankBy(data.rows, (r) => r.p);
-  const inRange = rankBy(entries.map(([r]) => r), (r) => r.p);
-  const top = inRange.slice(0, MAX_PROJECTS);
-  // A project keeps its all-time color; one outside the all-time leaders borrows a free color.
-  const slots = new Map();
-  for (const key of top) {
-    const rank = allTime.indexOf(key);
-    if (rank < PROJECT_COLORS.length) slots.set(key, rank);
-  }
-  for (const key of top) {
-    if (!slots.has(key)) slots.set(key, PROJECT_COLORS.findIndex((_, i) => ![...slots.values()].includes(i)));
-  }
-  const slot = (key) => slots.get(key) ?? PROJECT_COLORS.length;
-  return collectBy(entries, (r) => (slots.has(r.p) ? r.p : OVERFLOW), (key) => {
-    const p = data.projects[key];
-    return key === OVERFLOW
-      ? { label: `${inRange.length - top.length} more`, color: OTHER_COLOR }
-      : { label: p.name, sub: p.sub, color: PROJECT_COLORS[slot(key)] };
-  }, n).sort((a, b) => slot(a.key) - slot(b.key));
-}
-
-function byAgent(_data, entries, n) {
-  return collectBy(entries, (r) => r.agent, (key) => ({ label: AGENT_META[key].label, color: AGENT_META[key].color }), n)
-    .sort((a, b) => AGENTS.indexOf(a.key) - AGENTS.indexOf(b.key));
+function byClient(_data, entries, n) {
+  const order = Object.keys(CLIENTS);
+  return collectBy(entries, (r) => r.client, (key) => CLIENTS[key], n)
+    .sort((a, b) => order.indexOf(a.key) - order.indexOf(b.key));
 }
 
 /**
  * Everything the Usage section draws for one range and breakdown. `groups` are the breakdown rows
  * in stacking order, bottom first; model groups also carry `children`, one per model.
  */
-export function buildUsage(data, rangeId, breakdown) {
+export function buildUsage(data, rangeId, breakdown, project = null) {
+  if (project !== null) {
+    const rows = data.rows.filter((r) => r.p === project);
+    const firstDay = rows.reduce((day, r) => Math.min(day, r.day), Infinity);
+    data = { ...data, rows, firstDay: rows.length ? firstDay : null };
+  }
   const line = timeline(data, rangeId);
   const n = line.starts.length;
   const totals = new Map();
@@ -168,7 +155,7 @@ export function buildUsage(data, rangeId, breakdown) {
     entries.push([r, i]);
     add(sum, r, i);
   }
-  const build = { model: byModel, project: byProject, agent: byAgent }[breakdown];
+  const build = { model: byModel, client: byClient }[breakdown];
   return {
     unit: line.unit,
     starts: line.starts,

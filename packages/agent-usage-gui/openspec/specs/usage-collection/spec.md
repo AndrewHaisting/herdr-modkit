@@ -83,6 +83,13 @@ In full mode, the collector SHALL scan `brain/*/transcript.jsonl` (under `.syste
 - **WHEN** `transcript.jsonl` has a `PLANNER_RESPONSE` with `model: "gemini-4-neon-high"`, `input_tokens: 12000`, `cache_read_tokens: 8000`, `output_tokens: 600` and `conversation_summaries.db` maps that conversation to title `"Build usage mod"` and workspace `"file:///Users/me/herdr-modkit"`
 - **THEN** the collected row has `project: "/Users/me/herdr-modkit"`, `in: 12000`, `cr: 8000`, `out: 600`, and the session has `title: "Build usage mod"` and `tok: 20600`
 
+### Requirement: Client attribution
+The collector SHALL set `client` on rows and sessions to `t3` for Codex sessions with originator `T3 Code` or sessions matched by driver and native thread ID in T3's local database. Otherwise it SHALL default to the agent. A missing or unreadable database SHALL leave transcript collection operational.
+
+#### Scenario: Shared model and project
+- **WHEN** Codex CLI and T3 Code use the same model in the same project and hour
+- **THEN** each client's usage appears separately and the combined total counts each event once
+
 ### Requirement: Project path normalization across worktrees
 The collector SHALL normalize session working directories by stripping `/.claude/worktrees/<name>` segments and, for paths under Herdr's configured or default (`<home>/.herdr/worktrees`) worktree directory, mapping `<worktreesDir>/<repoName>/<wtName>[/<tail>]` back to the unique non-worktree repo path sharing `<repoName>` when one exists.
 
@@ -91,7 +98,7 @@ The collector SHALL normalize session working directories by stripping `/.claude
 - **THEN** its normalized project path is `/Users/me/repos/app`
 
 ### Requirement: Row bucketing and session summary output
-In full mode, the collector SHALL aggregate events into chronologically sorted `rows` keyed by `(local date, hour start or null, agent, project, model, sub)`, keeping local hour `h` for the today and the previous 28 complete local days and `h: null` for older dates. It SHALL also emit `sessionCount` and `sessions` with up to the 50 largest sessions by total tokens, including each session's dominant model and subagent token fraction.
+In full mode, the collector SHALL aggregate events into chronologically sorted `rows` keyed by `(local date, hour start or null, agent, client, project, model, sub)`, keeping local hour `h` for the today and the previous 28 complete local days and `h: null` for older dates. It SHALL also emit `sessionCount` and `sessions` with up to the 50 largest sessions by total tokens, including each session's dominant model and subagent token fraction.
 
 #### Scenario: Recent events retain hourly granularity while older events collapse to daily
 - **WHEN** events occur today and 29 days ago for the same agent, project, and model

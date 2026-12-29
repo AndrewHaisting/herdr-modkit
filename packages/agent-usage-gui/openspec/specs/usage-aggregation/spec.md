@@ -2,12 +2,12 @@
 
 ## Purpose
 
-Prepares collected usage documents and aggregates them into time ranges, breakdowns by model, project and agent, a rolling average, and a 26-week activity heatmap.
+Prepares collected usage documents and aggregates them into time ranges, breakdowns by model and client with an optional project filter, a rolling average, and a 26-week activity heatmap.
 
 ## Requirements
 
 ### Requirement: Project grouping and name disambiguation
-`prepareDoc(doc)` SHALL group empty paths, `/`, temporary prefixes (`/tmp/`, `/private/tmp/`, `/private/var/`, `/var/folders/`), and shallow home paths (`<= 2` path segments) under `"Other folders"` (`__other__`). For all other paths it SHALL use the folder basename as the project name, and when distinct projects share the same basename, set each project's `sub` to its parent folder name.
+`prepareDoc(doc)` SHALL group T3 scratch directories (`~/.t3/scratch/` and descendants), empty paths, `/`, temporary prefixes (`/tmp/`, `/private/tmp/`, `/private/var/`, `/var/folders/`), and shallow home paths (`<= 2` path segments) under `"Other folders"` (`__other__`). For all other paths it SHALL use the folder basename as the project name, and when distinct projects share the same basename, set each project's `sub` to its parent folder name.
 
 #### Scenario: Duplicate folder basenames are disambiguated by parent
 - **WHEN** usage rows come from `/Users/me/work/api` and `/Users/me/personal/api`
@@ -29,7 +29,7 @@ Prepares collected usage documents and aggregates them into time ranges, breakdo
 - **THEN** `unit` is `"week"` and slots are Monday-aligned
 
 ### Requirement: Usage breakdown groups
-`buildUsage` SHALL group usage by `model`, `project` or `agent`, and the groups' slot values SHALL add up to the slot totals. Model groups SHALL be companies (Anthropic, OpenAI, Google, Other), chosen by model ID and then by agent, each with at most four model rows. Projects SHALL show the top five in the range and fold the rest into one row. A model, or a project among the eight largest of all time, SHALL keep its color across ranges. Cost SHALL be `null` when none of a group's usage has a known price.
+`buildUsage` SHALL group usage by `model` or `client`, and the groups' slot values SHALL add up to the slot totals. Model groups SHALL be companies (Anthropic, OpenAI, Google, Other), chosen by model ID and then by agent, each with at most four model rows. The selected project SHALL filter the rows before calculating totals, groups and rolling averages. A model or client SHALL keep its color across ranges for a given project selection. Cost SHALL be `null` when none of a group's usage has a known price.
 
 #### Scenario: A model run by another agent
 - **WHEN** OpenCode runs `claude-opus-5-6`
